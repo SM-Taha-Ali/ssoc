@@ -1,7 +1,15 @@
 import jwt from 'jsonwebtoken';
 import { Company } from '../models/Company.js';
+import { IntegrationConfig } from '../models/IntegrationConfig.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'ssoc-jwt-secret-company-boundary-2026';
+// Read when used: dotenv runs only after this module has been imported.
+function jwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('JWT_SECRET is missing or shorter than 32 characters. Set it in server/.env or in your host settings.');
+  }
+  return secret;
+}
 
 export async function requireAuth(req, res, next) {
   try {
@@ -15,9 +23,10 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ error: 'Invalid authentication token.' });
     }
 
+    const secret = jwtSecret(); // outside the inner try: a missing secret is a server error, not a bad login
     let decoded;
     try {
-      decoded = jwt.verify(token, JWT_SECRET);
+      decoded = jwt.verify(token, secret);
     } catch (err) {
       return res.status(401).json({ error: 'Session expired or invalid token. Please sign in again.' });
     }
@@ -42,7 +51,31 @@ export function generateToken(company) {
       companyId: company._id,
       companyName: company.companyName
     },
-    JWT_SECRET,
+    jwtSecret(),
     { expiresIn: '30d' }
   );
+}
+
+const MIN_WEBHOOK_SECRET_LENGTH = 16;
+
+// Webhooks have no login, so the saved secret is the only thing that picks the workspace.
+export async function requireWebhookSecret(req, res, next) {
+  try {
+    const secret = req.headers['x-webhook-secret'] || req.query.secret;
+    // The string check also blocks query objects such as ?secret[$ne]=x
+    if (typeof secret !== 'string' || secret.length < MIN_WEBHOOK_SECRET_LENGTH) {
+      return res.status(401).json({ success: false, error: 'A webhook secret of at least 16 characters is required.' });
+    }
+
+    const matches = await IntegrationConfig.find({ inboundWebhookSecret: secret }).select('companyId').limit(2).lean();
+    if (matches.length !== 1 || !matches[0].companyId) {
+      return res.status(401).json({ success: false, error: 'Invalid webhook secret.' });
+    }
+
+    req.companyId = matches[0].companyId;
+    next();
+  } catch (err) {
+    console.error('[Webhook Auth Error]:', err);
+    res.status(500).json({ success: false, error: 'Webhook verification failure.' });
+  }
 }

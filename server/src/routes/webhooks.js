@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { Lead } from '../models/Lead.js';
-import { IntegrationConfig } from '../models/IntegrationConfig.js';
+import { requireWebhookSecret } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -17,19 +17,10 @@ function extractEmailAddress(raw) {
  * Accepts payloads from Resend Inbound, SendGrid Inbound Parse, Zapier, Make, n8n, or custom mail forwarders.
  * Endpoint: POST /api/webhooks/email-reply
  */
-router.post('/email-reply', async (req, res) => {
+router.post('/email-reply', requireWebhookSecret, async (req, res) => {
   try {
     const payload = req.body || {};
     const query = req.query || {};
-
-    // 1. Optional Secret Verification
-    const secret = query.secret || req.headers['x-webhook-secret'];
-    if (secret) {
-      const config = await IntegrationConfig.findOne();
-      if (config?.inboundWebhookSecret && config.inboundWebhookSecret !== secret) {
-        return res.status(401).json({ success: false, error: 'Invalid webhook secret token.' });
-      }
-    }
 
     // 2. Extract Sender & Subject
     const rawFrom =
@@ -55,21 +46,21 @@ router.post('/email-reply', async (req, res) => {
     // 3. Locate Lead in Database
     let lead = null;
     if (leadId) {
-      lead = await Lead.findById(leadId);
+      lead = await Lead.findOne({ _id: leadId, companyId: req.companyId });
     }
 
     if (!lead && fromEmail) {
+      const sameEmail = {
+        companyId: req.companyId,
+        'clientInfo.email': { $regex: new RegExp('^' + fromEmail.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&') + '$', 'i') }
+      };
+
       // Find active lead awaiting client response
-      lead = await Lead.findOne({
-        'clientInfo.email': { $regex: new RegExp(`^${fromEmail}$`, 'i') },
-        stage: { $in: ['contacted', 'lead_found', 'pitch_generated'] }
-      });
+      lead = await Lead.findOne({ ...sameEmail, stage: { $in: ['contacted', 'lead_found', 'pitch_generated'] } });
 
       // If not in active contacted stage, check any lead with this email
       if (!lead) {
-        lead = await Lead.findOne({
-          'clientInfo.email': { $regex: new RegExp(`^${fromEmail}$`, 'i') }
-        });
+        lead = await Lead.findOne(sameEmail);
       }
     }
 

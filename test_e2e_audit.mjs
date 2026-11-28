@@ -29,7 +29,7 @@ async function runEndToEndAudit() {
     const authRes = await fetch(`${API_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ companyName: 'Apex AI & Cloud Solutions', password: 'apex123' })
+      body: JSON.stringify({ companyName: process.env.SSOC_TEST_COMPANY, password: process.env.SSOC_TEST_PASSWORD })
     });
     if (authRes.ok) {
       const authData = await authRes.json();

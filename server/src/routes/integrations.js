@@ -2,9 +2,8 @@ import express from 'express';
 import { IntegrationConfig } from '../models/IntegrationConfig.js';
 import { leadSourceRegistry } from '../adapters/leadSources/LeadSourceRegistry.js';
 import { Lead } from '../models/Lead.js';
-import { Company } from '../models/Company.js';
 import { runLeadFinderTask, runCooldownTrackerTask } from '../services/schedulerService.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireWebhookSecret } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -157,18 +156,13 @@ router.delete('/rss/:id', requireAuth, async (req, res) => {
 /**
  * POST /api/integrations/inbound-webhook - Receive direct leads from Apollo, Zapier, Make, n8n, scrapers
  */
-router.post('/inbound-webhook', async (req, res) => {
+router.post('/inbound-webhook', requireWebhookSecret, async (req, res) => {
   try {
     const rawPayload = req.body;
     const webhookAdapter = leadSourceRegistry.get('webhook');
     const normalized = webhookAdapter.normalizeLead(rawPayload);
 
-    // Determine tenant target
-    let targetCompanyId = req.query.companyId || req.body.companyId;
-    if (!targetCompanyId) {
-      const defaultCo = await Company.findOne();
-      targetCompanyId = defaultCo?._id;
-    }
+    const targetCompanyId = req.companyId;
 
     // Check duplicate
     const existing = await Lead.findOne({

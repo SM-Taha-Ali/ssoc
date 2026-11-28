@@ -1936,7 +1936,7 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
 
                   <div>
                     <label className="text-[11px] font-semibold text-secondary block mb-1">
-                      Optional Webhook Secret Token (Cryptographic Signature)
+                      Webhook Secret Token (required, 16+ characters)
                     </label>
                     <input
                       type="password"
@@ -1951,7 +1951,7 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
                     />
                     <p className="text-[10px] text-muted mt-1">
-                      When set, incoming HTTP POST webhooks must provide this secret token either in header <code className="text-primary font-mono">x-webhook-secret</code> or query parameter <code className="text-primary font-mono">?secret=...</code>
+                      Both webhooks (replies and new leads) are refused until you save this. Send it either in header <code className="text-primary font-mono">x-webhook-secret</code> or query parameter <code className="text-primary font-mono">?secret=...</code>
                     </p>
                   </div>
                 </div>
@@ -2230,6 +2230,9 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
               <div className="p-3 rounded-lg bg-surface border border-theme text-[11px] font-mono text-secondary break-all select-all">
                 {window.location.origin}/api/integrations/inbound-webhook
               </div>
+              <p className="text-[10px] text-muted">
+                Needs your saved webhook secret, in the x-webhook-secret header or as ?secret=...
+              </p>
             </div>
 
             {/* Custom RSS Feeds */}

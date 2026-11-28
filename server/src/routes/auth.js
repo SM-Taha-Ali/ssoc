@@ -13,6 +13,11 @@ const router = express.Router();
  */
 router.post('/register', async (req, res) => {
   try {
+    // Closed unless the owner opens it: a new workspace can use this server's email and AI keys.
+    if (process.env.ALLOW_REGISTRATION !== 'true') {
+      return res.status(403).json({ error: 'New workspace sign-up is closed on this server.' });
+    }
+
     const { companyName, password } = req.body;
 
     if (!companyName || !companyName.trim()) {
@@ -103,60 +108,14 @@ router.post('/login', async (req, res) => {
     }
 
     const companyKey = companyName.trim().toLowerCase();
-    let company = await Company.findOne({ companyKey });
-
-    const cleanPass = password.trim();
-    const isQuminSpecialPass =
-      companyKey === 'quminai' &&
-      (cleanPass === 'Qumin@2026' ||
-       cleanPass === 'Quminai@2026' ||
-       cleanPass.toLowerCase() === 'qumin@2026' ||
-       cleanPass.toLowerCase() === 'quminai@2026');
-
+    const company = await Company.findOne({ companyKey });
     if (!company) {
-      if (isQuminSpecialPass) {
-        const hashedPassword = await bcrypt.hash(cleanPass, 10);
-        company = await Company.create({
-          companyName: 'QuminAI',
-          companyKey: 'quminai',
-          password: hashedPassword
-        });
-        await CompanyProfile.create({
-          companyId: company._id,
-          name: 'QuminAI',
-          tagline: 'Autonomous AI Sales Operations & Pipeline Intelligence',
-          senderName: 'QuminAI Team'
-        });
-        await IntegrationConfig.create({
-          companyId: company._id,
-          geminiModel: 'gemini-3.5-flash-lite'
-        });
-      } else {
-        return res.status(401).json({ error: 'Company not found. Please check your company name or register.' });
-      }
+      return res.status(401).json({ error: 'Company not found. Please check your company name or register.' });
     }
 
-    let isMatch = await company.comparePassword(cleanPass);
-    if (!isMatch && isQuminSpecialPass) {
-      company.password = await bcrypt.hash(cleanPass, 10);
-      await company.save();
-      isMatch = true;
-    }
-
+    const isMatch = await company.comparePassword(password.trim());
     if (!isMatch) {
       return res.status(401).json({ error: 'Incorrect password for this company.' });
-    }
-
-    // Auto-migrate leads to QuminAI if it has 0 leads
-    if (company.companyKey === 'quminai') {
-      const { Lead } = await import('../models/Lead.js');
-      const quminLeadCount = await Lead.countDocuments({ companyId: company._id });
-      if (quminLeadCount === 0) {
-        await Lead.updateMany(
-          { $or: [{ companyId: { $ne: company._id } }, { companyId: null }, { companyId: { $exists: false } }] },
-          { $set: { companyId: company._id } }
-        );
-      }
     }
 
     const token = generateToken(company);
