@@ -44,13 +44,18 @@ function formatLeadRecency(lead) {
 function formatPlatformLabel(platform) {
   const map = {
     freelancer: 'Freelancer',
-    ycombinator: 'Y Combinator',
+    peopleperhour: 'PPH',
+    ycombinator: 'YC / HN',
     upwork: 'Upwork',
+    guru: 'Guru',
+    contra: 'Contra',
     linkedin: 'LinkedIn',
-    remoteok: 'Remotive',
+    remotive: 'Remotive',
+    remoteok: 'RemoteOK',
     github: 'GitHub',
     reddit: 'Reddit',
     apollo: 'Apollo',
+    webhook: 'Webhook',
     manual: 'Direct'
   };
   const key = (platform || '').toLowerCase();

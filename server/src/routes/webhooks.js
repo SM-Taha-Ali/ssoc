@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { Lead } from '../models/Lead.js';
+import { FounderProspect } from '../models/FounderProspect.js';
 import { requireWebhookSecret } from '../middleware/auth.js';
 
 const router = Router();
@@ -12,9 +13,13 @@ function extractEmailAddress(raw) {
   return match ? match[1].toLowerCase().trim() : str.toLowerCase().trim();
 }
 
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Inbound Email Reply Webhook
- * Accepts payloads from Resend Inbound, SendGrid Inbound Parse, Zapier, Make, n8n, or custom mail forwarders.
+ * Accepts payloads from Resend Inbound, SendGrid Inbound Parse, Zapier, Make, n8n, or mail forwarders.
  * Endpoint: POST /api/webhooks/email-reply
  */
 router.post('/email-reply', requireWebhookSecret, async (req, res) => {
@@ -22,7 +27,6 @@ router.post('/email-reply', requireWebhookSecret, async (req, res) => {
     const payload = req.body || {};
     const query = req.query || {};
 
-    // 2. Extract Sender & Subject
     const rawFrom =
       payload.fromEmail ||
       payload.from ||
@@ -33,7 +37,6 @@ router.post('/email-reply', requireWebhookSecret, async (req, res) => {
 
     const fromEmail = extractEmailAddress(rawFrom);
     const subject = payload.subject || payload.data?.subject || '(No Subject)';
-    const snippet = (payload.text || payload.html || payload.data?.text || '').slice(0, 300);
     const leadId = query.leadId || payload.leadId;
 
     if (!fromEmail && !leadId) {
@@ -43,55 +46,67 @@ router.post('/email-reply', requireWebhookSecret, async (req, res) => {
       });
     }
 
-    // 3. Locate Lead in Database
     let lead = null;
     if (leadId) {
       lead = await Lead.findOne({ _id: leadId, companyId: req.companyId });
     }
 
-    if (!lead && fromEmail) {
+    const emailRegex = fromEmail ? new RegExp(`^${escapeRegex(fromEmail)}$`, 'i') : null;
+
+    if (!lead && emailRegex) {
       const sameEmail = {
         companyId: req.companyId,
-        'clientInfo.email': { $regex: new RegExp('^' + fromEmail.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&') + '$', 'i') }
+        'clientInfo.email': { $regex: emailRegex }
       };
-
-      // Find active lead awaiting client response
-      lead = await Lead.findOne({ ...sameEmail, stage: { $in: ['contacted', 'lead_found', 'pitch_generated'] } });
-
-      // If not in active contacted stage, check any lead with this email
+      // Match real active pipeline stages awaiting a client reply
+      lead = await Lead.findOne({ ...sameEmail, stage: { $in: ['sent', 'cooldown', 'draft_ready'] } });
       if (!lead) {
         lead = await Lead.findOne(sameEmail);
+      }
+    }
+
+    let founderMatched = false;
+    if (emailRegex) {
+      const founder = await FounderProspect.findOne({
+        companyId: req.companyId,
+        email: { $regex: emailRegex },
+        status: { $in: ['contacted', 'discovered'] }
+      });
+      if (founder) {
+        founder.status = 'replied';
+        await founder.save();
+        founderMatched = true;
       }
     }
 
     if (!lead) {
       return res.status(200).json({
         success: true,
-        matched: false,
-        message: `Inbound email recorded from ${fromEmail || 'unknown'}, but no corresponding lead was found.`,
+        matched: founderMatched,
+        founderMatched,
+        message: founderMatched
+          ? `Founder reply registered from ${fromEmail}.`
+          : `Inbound email recorded from ${fromEmail || 'unknown'}, but no matching lead or founder was found.`,
         fromEmail,
         subject
       });
     }
 
-    // 4. Update Lead Stage to 'replied' and Halt Follow-ups
     const previousStage = lead.stage;
     lead.stage = 'replied';
     lead.lastRepliedAt = new Date();
 
-    if (lead.followUps && lead.followUps.length) {
-      lead.followUps.forEach((f) => {
-        if (f.status === 'scheduled' || f.status === 'pending') {
-          f.status = 'skipped';
-        }
-      });
-    }
+    (lead.followUps || []).forEach((f) => {
+      if (f.status === 'pending' || f.status === 'ready') {
+        f.status = 'skipped';
+      }
+    });
 
     lead.activityLogs = lead.activityLogs || [];
     lead.activityLogs.unshift({
       action: 'Client Reply Detected via Webhook',
       timestamp: new Date(),
-      details: `Inbound email received from ${fromEmail} ("${subject}"). Previous stage was "${previousStage}". Automated follow-up sequence halted.`
+      details: `Inbound email from ${fromEmail} ("${subject}"). Previous stage: "${previousStage}". Follow-ups halted.`
     });
 
     await lead.save();
@@ -99,6 +114,7 @@ router.post('/email-reply', requireWebhookSecret, async (req, res) => {
     return res.status(200).json({
       success: true,
       matched: true,
+      founderMatched,
       leadId: lead._id,
       leadTitle: lead.title,
       clientName: lead.clientInfo?.name,

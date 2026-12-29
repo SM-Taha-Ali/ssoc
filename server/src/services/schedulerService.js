@@ -4,7 +4,7 @@ import { Lead } from '../models/Lead.js';
 import { CompanyProfile } from '../models/CompanyProfile.js';
 import { IntegrationConfig } from '../models/IntegrationConfig.js';
 import { leadSourceRegistry } from '../adapters/leadSources/LeadSourceRegistry.js';
-import { scoreAndAuditLead, generateFollowUpSequence, batchEvaluateLeads } from './geminiService.js';
+import { batchEvaluateLeads } from './geminiService.js';
 import { Company } from '../models/Company.js';
 
 let leadFinderJob = null;
@@ -12,8 +12,8 @@ let cooldownJob = null;
 let imapJob = null;
 
 /**
- * Checks if a lead is a full-time permanent salaried employee position rather than
- * a project, contract, freelance, MVP build, or B2B agency opportunity.
+ * Checks whether a lead is a full-time permanent salaried employee role or competing staffing listing
+ * rather than a freelance, contract, MVP build, or agency client project.
  */
 export function isFullTimeEmployeeJob(lead) {
   const title = (lead.title || '').toLowerCase();
@@ -21,13 +21,12 @@ export function isFullTimeEmployeeJob(lead) {
   const url = (lead.sourceUrl || '').toLowerCase();
   const combined = `${title} ${desc}`;
 
-  // Reject competing staffing/talent middlemen and non-software micro-gigs
   if (
     lead.platform === 'weworkremotely' ||
     lead.platform === 'rss' ||
     url.includes('/careers/') ||
     url.includes('ashby_jid=') ||
-    /toptal|proxify|turing\.com|bairesdev|lemon\.io|andela|arc\.dev|gun\.io|cybercoders|randstad|kforce|tek hire|jobgether|discussion participant|reseller partner|content writer/i.test(
+    /toptal|proxify|turing\.com|bairesdev|lemon\.io|andela|arc\.dev|gun\.io|cybercoders|randstad|kforce|tek hire|teksystems|jobgether|discussion participant|reseller partner|content writer|homework|assignment|natal chart/i.test(
       combined
     )
   ) {
@@ -35,63 +34,30 @@ export function isFullTimeEmployeeJob(lead) {
   }
 
   const projectIndicators = [
-    'contract',
-    'contractor',
-    'freelance',
-    'freelancer',
-    'project',
-    'prototype',
-    'consultant',
-    'consulting',
-    'agency',
-    'b2b',
-    'c2c',
-    'corp-to-corp',
-    '1099',
-    'fractional',
-    'mvp',
-    'fixed-price',
-    'quotation request',
-    'seeking freelancer',
-    '/hr',
-    'per task'
+    'contract', 'contractor', 'freelance', 'freelancer', 'project', 'prototype',
+    'consultant', 'consulting', 'agency', 'b2b', 'c2c', 'corp-to-corp', '1099',
+    'fractional', 'mvp', 'fixed-price', 'quotation request', 'seeking freelancer',
+    '/hr', 'per task', 'proposals', 'bids'
   ];
   const hasProjectSignal = projectIndicators.some((kw) => combined.includes(kw));
 
-  // Hard full-time or W-2 employee signals
   const hardFullTimeSignals = [
-    'w-2 only',
-    'w2 only',
-    'w2 contract',
-    'no agencies',
-    'no c2c',
-    'no corp-to-corp',
-    'no third parties',
-    'no contractors',
-    'full-time employee',
-    'permanent employee',
-    'part-time employee',
-    '401(k)',
-    '401k matching',
-    'medical, dental, and vision',
-    'health, dental, vision',
-    'unlimited pto'
+    'w-2 only', 'w2 only', 'w2 contract', 'no agencies', 'no c2c', 'no corp-to-corp',
+    'no third parties', 'no contractors', 'full-time employee', 'permanent employee',
+    'part-time employee', '401(k)', '401k matching', 'medical, dental, and vision',
+    'health, dental, vision', 'unlimited pto'
   ];
   if (hardFullTimeSignals.some((kw) => combined.includes(kw))) {
     return true;
   }
 
-  // Require explicit contract/freelance/project signal on non-Freelancer platforms
-  if (lead.platform !== 'freelancer' && !hasProjectSignal) {
+  // Client RFP marketplaces & manual/webhook imports are inherently project-oriented
+  const marketplacePlatforms = new Set(['freelancer', 'peopleperhour', 'upwork', 'guru', 'contra', 'manual', 'webhook']);
+  if (!marketplacePlatforms.has(lead.platform) && !hasProjectSignal) {
     return true;
   }
 
-  // Annual salary full-time job board listings without project/contract indicators
-  if (
-    lead.platform !== 'freelancer' &&
-    lead.platform !== 'upwork' &&
-    lead.budget?.amount >= 55000
-  ) {
+  if (!marketplacePlatforms.has(lead.platform) && lead.budget?.amount >= 55000) {
     return true;
   }
 
@@ -99,15 +65,13 @@ export function isFullTimeEmployeeJob(lead) {
 }
 
 /**
- * Automatically deletes closed leads, expired postings, and full-time employee jobs
- * so they never pollute the database or pipeline UI.
+ * Deletes closed, lost, archived, stale uncontacted, and non-project employee leads.
  */
 export async function pruneClosedLeads(companyId = null) {
   try {
     const scope = companyId ? { companyId } : {};
     let deletedCount = 0;
 
-    // 1. Delete all explicitly closed / lost / archived leads
     const closedRes = await Lead.deleteMany({
       ...scope,
       $or: [
@@ -117,7 +81,7 @@ export async function pruneClosedLeads(companyId = null) {
     });
     deletedCount += closedRes.deletedCount || 0;
 
-    // 2. Delete stale uncontacted ('discovered') leads discovered more than 21 days ago
+    // Remove uncontacted ('discovered') listings older than 21 days from real posting date
     const twentyOneDaysAgo = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
     const staleRes = await Lead.deleteMany({
       ...scope,
@@ -126,7 +90,6 @@ export async function pruneClosedLeads(companyId = null) {
     });
     deletedCount += staleRes.deletedCount || 0;
 
-    // 3. Inspect uncontacted ('discovered' and 'pre_reqs') leads to remove full-time employee roles & closed Freelancer.com projects
     const uncontactedLeads = await Lead.find({
       ...scope,
       stage: { $in: ['discovered', 'pre_reqs'] }
@@ -135,7 +98,7 @@ export async function pruneClosedLeads(companyId = null) {
       .lean();
 
     const idsToDelete = [];
-    const freelancerMap = new Map(); // projectId -> lead._id
+    const freelancerMap = new Map();
 
     for (const lead of uncontactedLeads) {
       if (isFullTimeEmployeeJob(lead)) {
@@ -144,13 +107,11 @@ export async function pruneClosedLeads(companyId = null) {
       }
       if (lead.platform === 'freelancer' && lead.externalId?.startsWith('freelancer_')) {
         const pid = lead.externalId.replace('freelancer_', '');
-        if (/^\d+$/.test(pid)) {
-          freelancerMap.set(Number(pid), lead._id);
-        }
+        if (/^\d+$/.test(pid)) freelancerMap.set(Number(pid), lead._id);
       }
     }
 
-    // Verify live open/closed status on Freelancer.com API in a single batch call
+    // Batch-check Freelancer.com open/closed status
     if (freelancerMap.size > 0) {
       try {
         const projectIds = Array.from(freelancerMap.keys()).slice(0, 50);
@@ -165,9 +126,7 @@ export async function pruneClosedLeads(companyId = null) {
             idsToDelete.push(leadId);
           }
         }
-      } catch (_) {
-        // Non-fatal if Freelancer status check times out
-      }
+      } catch (_) {}
     }
 
     if (idsToDelete.length > 0) {
@@ -175,9 +134,6 @@ export async function pruneClosedLeads(companyId = null) {
       deletedCount += delRes.deletedCount || 0;
     }
 
-    if (deletedCount > 0) {
-      console.log(`[Scheduler] Auto-deleted ${deletedCount} closed/expired/full-time leads.`);
-    }
     return deletedCount;
   } catch (err) {
     console.warn('[Scheduler] pruneClosedLeads warning:', err.message);
@@ -186,19 +142,21 @@ export async function pruneClosedLeads(companyId = null) {
 }
 
 /**
- * Runs the Lead Finder: scrapes raw project/freelance candidates, prunes closed leads,
- * runs high-efficiency single-call LLM batch evaluation, and saves top vetted project leads.
+ * Discovers REAL freelance/agency client projects from configured verified sources,
+ * prunes closed leads, scores via Gemini Helium (Medium) in one batch call, and persists top fits.
  */
 export async function runLeadFinderTask(companyId = null) {
-  console.log('[Scheduler] Starting Daily Project & Freelance Lead Finder Task...');
+  console.log('[Scheduler] Starting Freelance & Agency Project Lead Finder...');
   try {
     let targetCompanyId = companyId;
     if (!targetCompanyId) {
       const defaultCo = (await Company.findOne({ companyKey: 'quminai' })) || (await Company.findOne());
       targetCompanyId = defaultCo?._id;
     }
+    if (!targetCompanyId) {
+      return { success: false, error: 'No workspace company found.' };
+    }
 
-    // Automatically clean out closed, expired, or full-time leads before discovering fresh ones
     await pruneClosedLeads(targetCompanyId);
 
     let companyProfile = await CompanyProfile.findOne({ companyId: targetCompanyId });
@@ -211,132 +169,126 @@ export async function runLeadFinderTask(companyId = null) {
       config = await IntegrationConfig.create({ companyId: targetCompanyId });
     }
 
-    const maxLeads = Math.max(Number(companyProfile.maxLeadsPerBatch) || 15, 12);
+    const maxLeads = Math.max(Number(companyProfile.maxLeadsPerBatch) || 20, 12);
+    const minBudget = Math.max(Number(companyProfile.minBudget) || 250, 200);
+    const srcFlags = config.sources || {};
 
-    // Compile multi-platform client-project & contract sources (Freelancer, Y Combinator / HN, LinkedIn Contracts, Remotive / RemoteOK Contracts)
-    const sourcesToQuery = [
-      {
-        name: 'Y Combinator / Hacker News Contract & Freelance Projects',
-        platform: 'ycombinator',
-        options: { limit: 8 }
-      },
-      {
-        name: 'LinkedIn Contract & Project Engagements',
-        platform: 'linkedin',
-        options: { limit: 8, keywords: 'AI Automation Full Stack Contract' }
-      },
-      {
-        name: 'Remotive & RemoteOK Contract Projects',
-        platform: 'remoteok',
-        options: { limit: 6 }
-      },
-      {
+    // Core client-project sources (strictly NO employee job boards by default)
+    const sourcesToQuery = [];
+    if (srcFlags.freelancerEnabled !== false) {
+      sourcesToQuery.push({
         name: 'Freelancer.com Live Client Projects',
         platform: 'freelancer',
-        options: { limit: 10 }
-      }
-    ];
-
-    const apolloKey = config.apolloApiKey || process.env.APOLLO_API_KEY;
-    if (apolloKey) {
+        options: { limit: 15, minBudget, apiToken: config.freelancer?.apiToken || undefined }
+      });
+    }
+    if (srcFlags.peopleperhourEnabled !== false) {
       sourcesToQuery.push({
-        name: 'Apollo.io Decision Makers',
-        platform: 'apollo',
+        name: 'PeoplePerHour AI & Tech Projects',
+        platform: 'peopleperhour',
+        options: { limit: 15, minBudget }
+      });
+    }
+    if (srcFlags.hnEnabled !== false) {
+      sourcesToQuery.push({
+        name: 'Y Combinator / HN Seeking Freelancer',
+        platform: 'ycombinator',
+        options: { limit: 8 }
+      });
+    }
+    if (srcFlags.remotiveEnabled || srcFlags.remoteokEnabled) {
+      sourcesToQuery.push({
+        name: 'Remotive / RemoteOK Contract Opt-In',
+        platform: 'remoteok',
         options: {
-          apiKey: apolloKey,
-          limit: 10,
-          keywords: companyProfile.targetKeywords || ['AI', 'Software', 'Automation']
+          limit: 6,
+          includeRemotive: Boolean(srcFlags.remotiveEnabled),
+          includeRemoteOk: Boolean(srcFlags.remoteokEnabled)
         }
       });
     }
+    for (const feed of config.rssFeeds || []) {
+      if (feed.enabled && feed.url) {
+        sourcesToQuery.push({
+          name: feed.name || 'Custom RSS Feed',
+          platform: 'rss',
+          options: { url: feed.url, platform: feed.platform || 'rss' }
+        });
+      }
+    }
 
-    // Phase 1: Collect candidates and filter out full-time jobs & hard negatives
     const candidateLeads = [];
+    const sourcesSummary = {};
     const negativeKeywords = [
       ...(companyProfile.negativeKeywords || []),
-      'spanish speaking',
-      'german speaking',
-      'french speaking',
-      'recruiter',
-      'recruiting',
-      'account executive',
-      'telesales',
-      'cold call',
-      'unpaid',
-      'internship',
-      'volunteer',
-      'commission only',
-      'w-2 only',
-      'w2 only',
-      'no agencies',
-      'no c2c'
+      'spanish speaking', 'german speaking', 'french speaking',
+      'recruiter', 'recruiting', 'account executive', 'telesales', 'cold call',
+      'unpaid', 'internship', 'volunteer', 'commission only', 'w-2 only', 'w2 only',
+      'no agencies', 'no c2c'
     ].map((k) => k.toLowerCase());
 
     for (const source of sourcesToQuery) {
       const adapter = leadSourceRegistry.get(source.platform);
       if (!adapter) continue;
+      let acceptedForSource = 0;
 
       try {
-        console.log(`[Scheduler] Fetching project candidates from ${source.name}...`);
         const rawItems = await adapter.fetchRawLeads(source.options);
         for (const item of rawItems) {
           const normalized = adapter.normalizeLead(item);
-
-          // Reject full-time employee positions immediately
           if (isFullTimeEmployeeJob(normalized)) continue;
 
-          // Deduplication against DB
-          const existing = await Lead.findOne({
-            companyId: targetCompanyId,
-            $or: [
-              { externalId: normalized.externalId, platform: normalized.platform },
-              { sourceUrl: normalized.sourceUrl, platform: normalized.platform }
-            ]
-          }).select('_id').lean();
+          const dedupeOr = [{ externalId: normalized.externalId, platform: normalized.platform }];
+          if (normalized.sourceUrl) {
+            dedupeOr.push({ sourceUrl: normalized.sourceUrl, platform: normalized.platform });
+          }
+          const existing = await Lead.findOne({ companyId: targetCompanyId, $or: dedupeOr }).select('_id').lean();
           if (existing) continue;
 
-          // Deduplication against current batch
           const duplicateInBatch = candidateLeads.some(
             (c) =>
               (c.externalId && c.externalId === normalized.externalId) ||
-              (c.sourceUrl && c.sourceUrl === normalized.sourceUrl)
+              (c.sourceUrl && normalized.sourceUrl && c.sourceUrl === normalized.sourceUrl)
           );
           if (duplicateInBatch) continue;
 
-          // Hard negative check
           const textToInspect = `${normalized.title} ${normalized.description} ${(normalized.skillsRequired || []).join(' ')}`.toLowerCase();
-          const hasNegative = negativeKeywords.some((neg) => textToInspect.includes(neg));
-          if (hasNegative) continue;
+          if (negativeKeywords.some((neg) => textToInspect.includes(neg))) continue;
 
           candidateLeads.push(normalized);
-          if (candidateLeads.length >= 35) break;
+          acceptedForSource++;
+          if (candidateLeads.length >= 40) break;
         }
+        sourcesSummary[source.name] = { fetched: rawItems.length, queued: acceptedForSource };
       } catch (srcErr) {
+        sourcesSummary[source.name] = { error: srcErr.message };
         console.warn(`[Scheduler] Source ${source.name} error:`, srcErr.message);
       }
-      if (candidateLeads.length >= 35) break;
+      if (candidateLeads.length >= 40) break;
     }
-
-    console.log(`[Scheduler] Project candidate pool gathered: ${candidateLeads.length} leads. Running evaluation...`);
 
     let newLeadsCount = 0;
+    let aiWarning = null;
     const apiKey = config.geminiApiKey || process.env.GEMINI_API_KEY;
-
-    // Phase 2: Single-Call Batch LLM Evaluation (with smart deterministic fallback if Gemini rate-limits)
-    let evaluated = [];
-    if (apiKey && candidateLeads.length > 0) {
-      console.log(`[Scheduler] Running Single-Call Batch Gemini evaluation for ${candidateLeads.length} project candidates...`);
-      evaluated = await batchEvaluateLeads(
-        candidateLeads,
-        companyProfile,
-        apiKey,
-        config.geminiModel
-      );
-      console.log(`[Scheduler] Gemini approved ${evaluated.length} high-fit project leads out of ${candidateLeads.length}.`);
-    }
-
     const savedIndices = new Set();
-    const savedByPlatform = {};
+    let evaluated = [];
+
+    if (apiKey && candidateLeads.length > 0) {
+      try {
+        evaluated = await batchEvaluateLeads(
+          candidateLeads,
+          companyProfile,
+          apiKey,
+          config.geminiModel,
+          config.geminiThinkingLevel
+        );
+      } catch (aiErr) {
+        aiWarning = `Gemini evaluation failed (${aiErr.message}); used keyword fit scoring.`;
+        console.warn('[Scheduler]', aiWarning);
+      }
+    } else if (!apiKey && candidateLeads.length > 0) {
+      aiWarning = 'Gemini API key not configured; used keyword fit scoring.';
+    }
 
     if (evaluated.length > 0) {
       for (const item of evaluated) {
@@ -347,130 +299,88 @@ export async function runLeadFinderTask(companyId = null) {
         const lead = new Lead({
           ...candidate,
           companyId: targetCompanyId,
-          postedAt: candidate.postedAt || new Date()
+          postedAt: candidate.postedAt || new Date(),
+          stage: 'discovered',
+          matchScore: Math.max(0, Math.min(100, Number(item.matchScore) || 80)),
+          matchReasoning: item.matchReasoning || 'Client project matching agency AI and full-stack capabilities.',
+          skillsRequired: item.extractedTechStack?.length
+            ? Array.from(new Set([...(candidate.skillsRequired || []), ...item.extractedTechStack]))
+            : candidate.skillsRequired
         });
-        lead.stage = 'discovered';
-        lead.matchScore = item.matchScore || 85;
-        lead.matchReasoning =
-          item.matchReasoning || 'High-fit client project matching agency AI and full-stack capabilities.';
-        if (item.extractedTechStack?.length) {
-          lead.skillsRequired = Array.from(
-            new Set([...(lead.skillsRequired || []), ...item.extractedTechStack])
-          );
-        }
         if (item.demoAngle) {
-          lead.demoAngle = item.demoAngle;
-          lead.demoScript = {
-            hook: item.demoAngle,
-            recommendedAngle: item.demoAngle,
-            summary: item.demoAngle
-          };
+          lead.demoScript = { hook: item.demoAngle };
         }
         lead.activityLogs.push({
-          action: 'Project Lead Discovered & Vetted',
-          details: `Ingested project from ${candidate.platform}. AI Fit Score: ${lead.matchScore}%`
+          action: 'Client Project Discovered & Vetted',
+          details: `Source: ${candidate.platform} • Fit: ${lead.matchScore}% (${config.geminiModel || 'gemini-helium'})`
         });
-
         await lead.save();
         savedIndices.add(item.id);
-        savedByPlatform[candidate.platform] = (savedByPlatform[candidate.platform] || 0) + 1;
         newLeadsCount++;
       }
-    }
-
-    // Ensure multi-platform coverage across Y Combinator, LinkedIn Contracts, Remotive/RemoteOK Contracts, and Freelancer
-    if (candidateLeads.length > 0 && newLeadsCount < maxLeads) {
-      const targetKeywords = [
-        ...(companyProfile.targetKeywords || []),
-        'AI',
-        'Agent',
-        'Automation',
-        'React',
-        'Node',
-        'Python',
-        'Full-Stack',
-        'Full Stack',
-        'Next.js',
-        'LLM',
-        'API',
-        'MVP',
-        'Prototype',
-        'Cloud',
-        'DevOps',
-        'Postgres',
-        'Software'
-      ];
-      const uniqueKws = Array.from(new Set(targetKeywords.map((k) => k.toLowerCase())));
+    } else if (candidateLeads.length > 0 && aiWarning) {
+      // Only use deterministic keyword fallback when Gemini key is absent or errored — never override a strict Gemini rejection!
+      const uniqueKws = Array.from(
+        new Set([
+          ...(companyProfile.targetKeywords || []),
+          'ai', 'agent', 'automation', 'react', 'node', 'python', 'full-stack', 'full stack',
+          'next.js', 'llm', 'api', 'mvp', 'saas', 'cloud', 'software'
+        ].map((k) => k.toLowerCase()))
+      );
 
       for (let idx = 0; idx < candidateLeads.length; idx++) {
         if (newLeadsCount >= maxLeads) break;
-        if (savedIndices.has(idx)) continue;
-
         const candidate = candidateLeads[idx];
         if (!candidate || isFullTimeEmployeeJob(candidate)) continue;
-
-        const platCount = savedByPlatform[candidate.platform] || 0;
-        // Cap supplementary per-platform additions at 3 so every source gets fair representation
-        if (evaluated.length > 0 && platCount >= 3) continue;
 
         const text = `${candidate.title} ${candidate.description} ${(candidate.skillsRequired || []).join(' ')}`.toLowerCase();
         const matchedKws = uniqueKws.filter((kw) => text.includes(kw));
         if (matchedKws.length === 0) continue;
 
-        const computedScore = Math.min(
-          95,
-          80 + Math.min(12, matchedKws.length * 3) + (candidate.budget?.amount > 500 ? 3 : 0)
-        );
-        const lead = new Lead({
+        const computedScore = Math.min(92, 68 + Math.min(18, matchedKws.length * 4) + (candidate.budget?.amount >= 500 ? 6 : 0));
+        await Lead.create({
           ...candidate,
           companyId: targetCompanyId,
-          postedAt: candidate.postedAt || new Date()
+          postedAt: candidate.postedAt || new Date(),
+          stage: 'discovered',
+          matchScore: computedScore,
+          matchReasoning: `Keyword fit (${matchedKws.slice(0, 4).join(', ')}). Run AI Prep after configuring Gemini for full vetting.`,
+          activityLogs: [
+            {
+              action: 'Client Project Discovered',
+              details: `Source: ${candidate.platform} • Keyword Fit: ${computedScore}%`
+            }
+          ]
         });
-        lead.stage = 'discovered';
-        lead.matchScore = computedScore;
-        lead.matchReasoning = `Verified ${candidate.platform.toUpperCase()} contract/project engagement matching ${matchedKws
-          .slice(0, 4)
-          .join(', ')}.`;
-        lead.demoAngle = `Show a live 60-second architecture & working module tailored to "${candidate.title.slice(0, 60)}".`;
-        lead.activityLogs.push({
-          action: 'Project Lead Discovered',
-          details: `Ingested active contract/project from ${candidate.platform} (${computedScore}% match).`
-        });
-        await lead.save();
         savedIndices.add(idx);
-        savedByPlatform[candidate.platform] = platCount + 1;
         newLeadsCount++;
       }
     }
 
-    console.log(`[Scheduler] Live Project Lead Finder complete. Added ${newLeadsCount} vetted project leads.`);
-    return { success: true, newLeadsCount };
+    return { success: true, newLeadsCount, candidateCount: candidateLeads.length, sourcesSummary, aiWarning };
   } catch (err) {
-    console.error('[Scheduler] Lead Finder encountered error:', err.message);
+    console.error('[Scheduler] Lead Finder error:', err.message);
     return { success: false, error: err.message };
   }
 }
 
 /**
- * Runs the Follow-Up & Cooldown Tracker
- * Cadence: Day 7 -> Day 21 -> Monthly for 4 months (Day 51, 81, 111, 141) -> Auto-Delete Closed Lead
+ * Advances the tightened 3-touch follow-up cadence (Day 4 → Day 10 → Day 21)
+ * and removes closed/expired uncontacted leads.
  */
 export async function runCooldownTrackerTask(companyId = null) {
-  console.log('[Scheduler] Starting Follow-Up Tracker & Closed Lead Cleanup Task...');
   try {
-    await pruneClosedLeads(companyId);
+    const prunedCount = await pruneClosedLeads(companyId);
 
     const leadQuery = {
       stage: { $in: ['sent', 'cooldown'] },
       lastContactedAt: { $exists: true, $ne: null }
     };
-    if (companyId) {
-      leadQuery.companyId = companyId;
-    }
+    if (companyId) leadQuery.companyId = companyId;
     const leadsInCooldown = await Lead.find(leadQuery);
 
     let updatedCount = 0;
-    let deletedClosedCount = 0;
+    let deletedClosedCount = prunedCount;
     const now = new Date();
 
     for (const lead of leadsInCooldown) {
@@ -479,13 +389,13 @@ export async function runCooldownTrackerTask(companyId = null) {
 
       for (const followUp of lead.followUps || []) {
         if (followUp.status === 'pending') {
-          const threshold = followUp.delayDays || 7;
+          const threshold = followUp.delayDays || 4;
           if (daysSinceContact >= threshold) {
             followUp.status = 'ready';
             lead.stage = 'cooldown';
             lead.activityLogs.push({
               action: 'Follow-Up Ready',
-              details: `Follow-up "${followUp.stage}" (${threshold} days) is now ready to review and send (${daysSinceContact} days since initial contact).`
+              details: `Follow-up "${followUp.stage}" (Day ${threshold}) is ready to review & send.`
             });
             leadUpdated = true;
             updatedCount++;
@@ -493,23 +403,19 @@ export async function runCooldownTrackerTask(companyId = null) {
         }
       }
 
-      // Auto-Delete Closed Leads after 4-month follow-up cadence completes without reply
-      const allFollowUpsHandled =
+      const allHandled =
         (lead.followUps || []).length > 0 &&
         lead.followUps.every((f) => f.status === 'sent' || f.status === 'skipped');
 
-      if ((daysSinceContact >= 141 || (allFollowUpsHandled && daysSinceContact >= 141)) && lead.stage !== 'replied' && lead.stage !== 'closed_won') {
+      if (((allHandled && daysSinceContact >= 45) || daysSinceContact >= 60) && !['replied', 'meeting', 'closed_won'].includes(lead.stage)) {
         await Lead.deleteOne({ _id: lead._id });
         deletedClosedCount++;
         continue;
       }
 
-      if (leadUpdated) {
-        await lead.save();
-      }
+      if (leadUpdated) await lead.save();
     }
 
-    console.log(`[Scheduler] Follow-Up Tracker finished. Updated ${updatedCount} leads, auto-deleted ${deletedClosedCount} unresponsive closed leads.`);
     return { success: true, updatedCount, deletedClosedCount };
   } catch (err) {
     console.error('[Scheduler] Follow-Up Tracker error:', err.message);
@@ -518,27 +424,23 @@ export async function runCooldownTrackerTask(companyId = null) {
 }
 
 /**
- * Initializes and schedules the background cron jobs
+ * Local-server node-cron initializer (on Vercel, /vercel.json crons invoke /api/cron/* instead).
  */
 export async function initScheduler() {
-  let config = await IntegrationConfig.findOne();
-  if (!config) {
-    config = await IntegrationConfig.create({});
-  }
-
-  const finderSchedule = config.leadFinderSchedule || '0 8 * * *';
-  const cooldownSchedule = config.cooldownSchedule || '0 9 * * *';
+  if (process.env.VERCEL) return;
 
   if (leadFinderJob) leadFinderJob.stop();
   if (cooldownJob) cooldownJob.stop();
   if (imapJob) imapJob.stop();
 
-  leadFinderJob = cron.schedule(finderSchedule, () => {
-    runLeadFinderTask();
+  leadFinderJob = cron.schedule('0 8 * * *', async () => {
+    const companies = await Company.find().select('_id').lean();
+    for (const co of companies) await runLeadFinderTask(co._id);
   });
 
-  cooldownJob = cron.schedule(cooldownSchedule, () => {
-    runCooldownTrackerTask();
+  cooldownJob = cron.schedule('0 9 * * *', async () => {
+    const companies = await Company.find().select('_id').lean();
+    for (const co of companies) await runCooldownTrackerTask(co._id);
   });
 
   imapJob = cron.schedule('*/30 * * * *', async () => {
@@ -548,5 +450,5 @@ export async function initScheduler() {
     } catch (_) {}
   });
 
-  console.log(`[Scheduler] Initialized. Lead Finder: "${finderSchedule}", Cooldown Tracker: "${cooldownSchedule}", IMAP Reply Checker: every 30m`);
+  console.log('[Scheduler] Local node-cron active (Lead Finder 08:00, Cooldown 09:00, IMAP every 30m).');
 }

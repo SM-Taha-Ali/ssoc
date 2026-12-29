@@ -10,6 +10,7 @@ import schedulerRoutes from './routes/scheduler.js';
 import authRoutes from './routes/auth.js';
 import webhooksRoutes from './routes/webhooks.js';
 import foundersRoutes from './routes/founders.js';
+import cronRoutes from './routes/cron.js';
 
 dotenv.config();
 
@@ -49,6 +50,7 @@ app.use('/api/integrations', integrationsRoutes);
 app.use('/api/scheduler', schedulerRoutes);
 app.use('/api/webhooks', webhooksRoutes);
 app.use('/api/founders', foundersRoutes);
+app.use('/api/cron', cronRoutes);
 
 // Error Handler
 app.use((err, req, res, next) => {

@@ -111,9 +111,10 @@ export default function FounderOutreachView() {
       });
       await fetchFounders(true);
       showToast(
-        res.data?.addedCount > 0
-          ? `Discovered ${res.data.addedCount} verified Founders with AI outreach messages!`
-          : 'Verified founder list refreshed with latest live signals.'
+        res.data?.notice ||
+          (res.data?.addedCount > 0
+            ? `Discovered ${res.data.addedCount} verified Founders${res.data?.aiWarning ? ` (${res.data.aiWarning})` : ' with AI outreach messages!'}`
+            : 'No new verified founders found right now.')
       );
     } catch (err) {
       showToast('Error discovering founders: ' + (err.response?.data?.error || err.message));

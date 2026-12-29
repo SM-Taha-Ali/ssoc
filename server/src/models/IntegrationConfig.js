@@ -13,15 +13,12 @@ const integrationConfigSchema = new mongoose.Schema(
     },
     geminiModel: {
       type: String,
-      enum: [
-        'Gemini 3.8 Flash',
-        'Gemini 3.7 Flash',
-        'Gemini 3.5 Flash Lite',
-        'gemini-3.8-flash',
-        'gemini-3.7-flash',
-        'gemini-3.5-flash-lite'
-      ],
-      default: 'Gemini 3.8 Flash'
+      default: 'gemini-helium'
+    },
+    geminiThinkingLevel: {
+      type: String,
+      enum: ['minimal', 'low', 'medium', 'high'],
+      default: 'medium'
     },
     emailProvider: {
       type: String,
@@ -67,18 +64,25 @@ const integrationConfigSchema = new mongoose.Schema(
       profileUrl: { type: String, default: '' },
       agencyName: { type: String, default: '' },
       searchKeywords: { type: String, default: 'React, Node, AI, Full Stack' },
-      enabled: { type: Boolean, default: true }
+      enabled: { type: Boolean, default: false }
     },
     linkedin: {
-      searchKeywords: { type: String, default: 'Full Stack AI Developer' },
+      searchKeywords: { type: String, default: 'AI Automation Founder' },
       companyPageUrl: { type: String, default: '' },
-      enabled: { type: Boolean, default: true }
+      enabled: { type: Boolean, default: false }
+    },
+    sources: {
+      freelancerEnabled: { type: Boolean, default: true },
+      peopleperhourEnabled: { type: Boolean, default: true },
+      hnEnabled: { type: Boolean, default: true },
+      remotiveEnabled: { type: Boolean, default: false },
+      remoteokEnabled: { type: Boolean, default: false }
     },
     rssFeeds: [
       {
         id: { type: String, required: true },
         name: { type: String, required: true },
-        platform: { type: String, required: true }, // e.g. upwork, remoteok, weworkremotely, ycombinator
+        platform: { type: String, required: true },
         url: { type: String, required: true },
         enabled: { type: Boolean, default: true },
         lastFetchedAt: { type: Date }
@@ -86,11 +90,11 @@ const integrationConfigSchema = new mongoose.Schema(
     ],
     leadFinderSchedule: {
       type: String,
-      default: '0 8 * * *' // 8:00 AM daily
+      default: '0 8 * * *'
     },
     cooldownSchedule: {
       type: String,
-      default: '0 9 * * *' // 9:00 AM daily
+      default: '0 9 * * *'
     },
     isLeadFinderRunning: {
       type: Boolean,

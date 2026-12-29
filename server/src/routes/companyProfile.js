@@ -64,15 +64,16 @@ router.post('/ai-extract', async (req, res) => {
 
     const config = await IntegrationConfig.findOne({ companyId: req.companyId });
     const apiKey = config?.geminiApiKey || process.env.GEMINI_API_KEY;
-    const model = config?.geminiModel || process.env.GEMINI_MODEL || 'Gemini 3.8 Flash';
+    const model = config?.geminiModel || process.env.GEMINI_MODEL || 'gemini-helium';
+    const thinkingLevel = config?.geminiThinkingLevel || process.env.GEMINI_THINKING_LEVEL || 'medium';
 
     if (!apiKey) {
       return res.status(400).json({
-        error: 'Gemini API Key is not set. Please enter your API key in Gemini AI Engine Settings.'
+        error: 'Gemini API Key is not set. Please enter your API key in Settings → Gemini AI Engine.'
       });
     }
 
-    const extracted = await extractCompanyProfileFromText(rawText, apiKey, model);
+    const extracted = await extractCompanyProfileFromText(rawText, apiKey, model, thinkingLevel);
     res.json({
       message: 'Successfully extracted company & targeting profile using AI',
       data: extracted

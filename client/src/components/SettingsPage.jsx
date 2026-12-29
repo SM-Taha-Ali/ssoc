@@ -99,20 +99,22 @@ export default function SettingsPage({ onBackToPipeline }) {
   const [rolesStr, setRolesStr] = useState(() => cachedSettingsData?.rolesStr || '');
   const [disqualifiersStr, setDisqualifiersStr] = useState(() => cachedSettingsData?.disqualifiersStr || '');
 
-  // Integrations state (hydrated instantly from cache if available)
+  // Integrations state (matches IntegrationConfig schema 1:1 — no silent drops on save)
   const [integrations, setIntegrations] = useState(() => cachedSettingsData?.integrations || {
     geminiApiKey: '',
-    geminiModel: 'gemini-3.8-flash',
-    deliveryProvider: 'smtp',
-    smtpConfig: {
+    geminiModel: 'gemini-helium',
+    geminiThinkingLevel: 'medium',
+    emailProvider: 'manual',
+    smtp: {
       host: 'smtp.gmail.com',
       port: 465,
       secure: true,
       user: '',
       pass: '',
-      fromEmail: ''
+      fromEmail: '',
+      fromName: ''
     },
-    resendConfig: {
+    resend: {
       apiKey: '',
       fromEmail: ''
     },
@@ -120,11 +122,20 @@ export default function SettingsPage({ onBackToPipeline }) {
       enabled: false,
       host: 'imap.gmail.com',
       port: 993,
+      secure: true,
       user: '',
       pass: ''
     },
     inboundWebhookUrl: '',
+    inboundLeadWebhookUrl: '',
     inboundWebhookSecret: '',
+    sources: {
+      freelancerEnabled: true,
+      peopleperhourEnabled: true,
+      hnEnabled: true,
+      remotiveEnabled: false,
+      remoteokEnabled: false
+    },
     freelancer: {
       apiToken: '',
       profileUsername: '',
@@ -134,16 +145,20 @@ export default function SettingsPage({ onBackToPipeline }) {
       profileUrl: '',
       agencyName: '',
       searchKeywords: '',
-      enabled: true
+      enabled: false
     },
     linkedin: {
       searchKeywords: '',
       companyPageUrl: '',
-      enabled: true
+      enabled: false
     },
     apolloApiKey: '',
     rssFeeds: []
   });
+
+  // Live integration connection test states
+  const [testingProvider, setTestingProvider] = useState('');
+  const [testResults, setTestResults] = useState({});
 
   // New RSS Feed input
   const [newFeedName, setNewFeedName] = useState('');
@@ -210,19 +225,17 @@ export default function SettingsPage({ onBackToPipeline }) {
       }
 
       if (intRes.data) {
-        setIntegrations((prev) => {
-          const merged = {
-            ...prev,
-            ...intRes.data,
-            smtpConfig: { ...prev.smtpConfig, ...(intRes.data.smtpConfig || {}) },
-            resendConfig: { ...prev.resendConfig, ...(intRes.data.resendConfig || {}) },
-            imap: { ...prev.imap, ...(intRes.data.imap || {}) },
-            freelancer: { ...prev.freelancer, ...(intRes.data.freelancer || {}) },
-            upwork: { ...prev.upwork, ...(intRes.data.upwork || {}) },
-            linkedin: { ...prev.linkedin, ...(intRes.data.linkedin || {}) }
-          };
-          return merged;
-        });
+        setIntegrations((prev) => ({
+          ...prev,
+          ...intRes.data,
+          smtp: { ...prev.smtp, ...(intRes.data.smtp || {}) },
+          resend: { ...prev.resend, ...(intRes.data.resend || {}) },
+          imap: { ...prev.imap, ...(intRes.data.imap || {}) },
+          sources: { ...prev.sources, ...(intRes.data.sources || {}) },
+          freelancer: { ...prev.freelancer, ...(intRes.data.freelancer || {}) },
+          upwork: { ...prev.upwork, ...(intRes.data.upwork || {}) },
+          linkedin: { ...prev.linkedin, ...(intRes.data.linkedin || {}) }
+        }));
         if (intRes.data.imap?.enabled) {
           setInboundMethod('imap');
         } else if (intRes.data.inboundWebhookSecret) {
@@ -348,6 +361,25 @@ export default function SettingsPage({ onBackToPipeline }) {
     }
   };
 
+  const handleTestConnection = async (provider, payload = {}) => {
+    setTestingProvider(provider);
+    setTestResults((prev) => ({ ...prev, [provider]: null }));
+    try {
+      const res = await axios.post(`/api/integrations/test/${provider}`, payload);
+      setTestResults((prev) => ({
+        ...prev,
+        [provider]: { ok: true, message: res.data?.details || `${provider} connected!` }
+      }));
+    } catch (err) {
+      setTestResults((prev) => ({
+        ...prev,
+        [provider]: { ok: false, message: err.response?.data?.error || err.message }
+      }));
+    } finally {
+      setTestingProvider('');
+    }
+  };
+
   const handleSyncProfiles = async () => {
     setSyncingProfiles(true);
     setProfileSyncResult(null);
@@ -359,7 +391,7 @@ export default function SettingsPage({ onBackToPipeline }) {
       }
       setProfileSyncResult({
         success: true,
-        message: 'Live digital profiles & case studies successfully scraped! Gemini 3.8 Flash will now use this ground-truth data in pitch generation and profile audits.'
+        message: 'Website ground-truth synced! (Note: Upwork/LinkedIn block automated scraping — paste headline/overview manually for best results.)'
       });
       setTimeout(() => setProfileSyncResult(null), 6000);
     } catch (err) {
@@ -867,7 +899,7 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                 <div className="mt-2 p-3.5 rounded-xl bg-card-subtle border border-theme space-y-2">
                   <div className="text-[11px] font-bold text-primary flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-brand-400" />
-                    Live Scraped Ground-Truth Fed into Gemini 3.8 Flash:
+                    Live Ground-Truth Fed into Gemini Helium (Medium):
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
                     <div className="p-2.5 rounded-lg bg-surface border border-theme">
@@ -1198,7 +1230,7 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
             <div>
               <h3 className="text-base font-bold text-primary">Gemini AI Engine Settings</h3>
               <p className="text-xs text-secondary mt-1">
-                Configure Google Gemini LLM settings for high-speed single-call candidate filtering, 60-second video demo scripting, and personalized outreach pitches.
+                Powered by the official <code className="bg-surface px-1 py-0.5 rounded border border-theme font-mono text-[10px]">@google/genai</code> SDK. Default model is <strong>Gemini Helium (Medium thinking)</strong> for sharper qualification and natural, zero-fluff proposals.
               </p>
             </div>
 
@@ -1208,109 +1240,102 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                 Select Gemini Model
               </label>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                {/* Gemini 3.8 Flash */}
-                <label
-                  className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition-all ${
-                    integrations.geminiModel === 'gemini-3.8-flash' || integrations.geminiModel === 'Gemini 3.8 Flash'
-                      ? 'bg-brand-500/10 border-brand-500 shadow-sm ring-1 ring-brand-500/20'
-                      : 'bg-surface border-theme hover:border-brand-500/50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="geminiModel"
-                    value="gemini-3.8-flash"
-                    checked={
-                      integrations.geminiModel === 'gemini-3.8-flash' ||
-                      integrations.geminiModel === 'Gemini 3.8 Flash'
-                    }
-                    onChange={(e) => setIntegrations({ ...integrations, geminiModel: e.target.value })}
-                    className="mt-1 text-brand-600 focus:ring-brand-500"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold text-primary flex items-center justify-between gap-1 flex-wrap">
-                      <span>Gemini 3.8 Flash</span>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold uppercase tracking-wider border border-brand-500/30">
-                        Recommended
-                      </span>
+                {[
+                  {
+                    id: 'gemini-helium',
+                    title: 'Gemini Helium',
+                    badge: 'Default',
+                    badgeClass: 'bg-brand-500/15 text-brand-600 dark:text-brand-400 border-brand-500/30',
+                    desc: 'Best balance of speed, token efficiency, and reasoning for strict client filtering and realistic outreach.'
+                  },
+                  {
+                    id: 'gemini-3.8-flash',
+                    title: 'Gemini 3.8 Flash',
+                    badge: 'Fallback',
+                    badgeClass: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
+                    desc: 'High-capability workhorse fallback if Helium hits transient capacity limits.'
+                  },
+                  {
+                    id: 'gemini-3.5-flash-lite',
+                    title: 'Gemini 3.5 Flash Lite',
+                    badge: 'Fast / Low Cost',
+                    badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+                    desc: 'Ultra-fast, lowest-cost option for large batch qualification scans.'
+                  }
+                ].map((m) => (
+                  <label
+                    key={m.id}
+                    className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition-all ${
+                      (integrations.geminiModel || 'gemini-helium') === m.id
+                        ? 'bg-brand-500/10 border-brand-500 shadow-sm ring-1 ring-brand-500/20'
+                        : 'bg-surface border-theme hover:border-brand-500/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="geminiModel"
+                      value={m.id}
+                      checked={(integrations.geminiModel || 'gemini-helium') === m.id}
+                      onChange={(e) => setIntegrations({ ...integrations, geminiModel: e.target.value })}
+                      className="mt-1 text-brand-600 focus:ring-brand-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-primary flex items-center justify-between gap-1 flex-wrap">
+                        <span>{m.title}</span>
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${m.badgeClass}`}>
+                          {m.badge}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-secondary mt-1.5 leading-relaxed">{m.desc}</p>
                     </div>
-                    <p className="text-[11px] text-secondary mt-1.5 leading-relaxed">
-                      Highest reasoning fidelity for executive pitches, deep technical scoring, and rich 60-second video demo scripts.
-                    </p>
-                  </div>
-                </label>
+                  </label>
+                ))}
+              </div>
 
-                {/* Gemini 3.7 Flash */}
-                <label
-                  className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition-all ${
-                    integrations.geminiModel === 'gemini-3.7-flash' || integrations.geminiModel === 'Gemini 3.7 Flash'
-                      ? 'bg-brand-500/10 border-brand-500 shadow-sm ring-1 ring-brand-500/20'
-                      : 'bg-surface border-theme hover:border-brand-500/50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="geminiModel"
-                    value="gemini-3.7-flash"
-                    checked={
-                      integrations.geminiModel === 'gemini-3.7-flash' ||
-                      integrations.geminiModel === 'Gemini 3.7 Flash'
-                    }
-                    onChange={(e) => setIntegrations({ ...integrations, geminiModel: e.target.value })}
-                    className="mt-1 text-brand-600 focus:ring-brand-500"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold text-primary flex items-center justify-between gap-1 flex-wrap">
-                      <span>Gemini 3.7 Flash</span>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-wider border border-indigo-500/30">
-                        Balanced
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-secondary mt-1.5 leading-relaxed">
-                      Ultra-fast hybrid reasoning. Exceptional precision for qualification, audit breakdowns, and proposal hooks.
-                    </p>
-                  </div>
-                </label>
-
-                {/* Gemini 3.5 Flash Lite */}
-                <label
-                  className={`p-4 rounded-xl border cursor-pointer flex items-start gap-3 transition-all ${
-                    integrations.geminiModel === 'gemini-3.5-flash-lite' || integrations.geminiModel === 'Gemini 3.5 Flash Lite'
-                      ? 'bg-brand-500/10 border-brand-500 shadow-sm ring-1 ring-brand-500/20'
-                      : 'bg-surface border-theme hover:border-brand-500/50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="geminiModel"
-                    value="gemini-3.5-flash-lite"
-                    checked={
-                      integrations.geminiModel === 'gemini-3.5-flash-lite' ||
-                      integrations.geminiModel === 'Gemini 3.5 Flash Lite'
-                    }
-                    onChange={(e) => setIntegrations({ ...integrations, geminiModel: e.target.value })}
-                    className="mt-1 text-brand-600 focus:ring-brand-500"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold text-primary flex items-center justify-between gap-1 flex-wrap">
-                      <span>Gemini 3.5 Flash Lite</span>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider border border-emerald-500/30">
-                        High Speed
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-secondary mt-1.5 leading-relaxed">
-                      Fastest response time and lowest token cost. Ideal for rapid high-volume lead qualification and filtering.
-                    </p>
-                  </div>
-                </label>
+              <div className="pt-3 border-t border-theme flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <label className="text-xs font-bold text-primary block">Thinking Level</label>
+                  <p className="text-[11px] text-secondary">Controls reasoning depth vs latency (default: Medium).</p>
+                </div>
+                <div className="flex items-center gap-1.5 bg-surface p-1 rounded-lg border border-theme">
+                  {['minimal', 'low', 'medium', 'high'].map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setIntegrations({ ...integrations, geminiThinkingLevel: lvl })}
+                      className={`px-3 py-1 rounded-md text-[11px] font-semibold capitalize transition-all cursor-pointer ${
+                        (integrations.geminiThinkingLevel || 'medium') === lvl
+                          ? 'bg-brand-600 text-white shadow-sm'
+                          : 'text-secondary hover:text-primary'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Gemini API Key */}
+            {/* Gemini API Key + Live Connection Test */}
             <div className="p-5 rounded-xl bg-card border border-theme shadow-sm space-y-3">
-              <label className="text-xs font-bold text-primary block">
-                Google Gemini API Key
-              </label>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-xs font-bold text-primary block">Google Gemini API Key</label>
+                <button
+                  type="button"
+                  disabled={testingProvider === 'gemini'}
+                  onClick={() =>
+                    handleTestConnection('gemini', {
+                      apiKey: integrations.geminiApiKey,
+                      model: integrations.geminiModel || 'gemini-helium',
+                      thinkingLevel: integrations.geminiThinkingLevel || 'medium'
+                    })
+                  }
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-600 hover:bg-brand-500 text-white transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${testingProvider === 'gemini' ? 'animate-spin' : ''}`} />
+                  <span>{testingProvider === 'gemini' ? 'Testing...' : 'Test Gemini Connection'}</span>
+                </button>
+              </div>
               <input
                 type="password"
                 value={integrations.geminiApiKey || ''}
@@ -1318,17 +1343,24 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                 placeholder="AIzaSy..."
                 className="w-full bg-surface border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500 font-mono"
               />
-              <p className="text-[11px] text-secondary">
-                You can obtain an API key for free at{' '}
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-brand-500 hover:underline font-semibold"
+              {testResults.gemini && (
+                <div
+                  className={`p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
+                    testResults.gemini.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                  }`}
                 >
+                  {testResults.gemini.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{testResults.gemini.message}</span>
+                </div>
+              )}
+              <p className="text-[11px] text-secondary">
+                Get an API key at{' '}
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-brand-500 hover:underline font-semibold">
                   Google AI Studio
                 </a>
-                . Keys saved here or in <code className="bg-surface px-1 py-0.5 rounded border border-theme text-primary font-mono text-[10px]">server/.env</code> are securely encrypted.
+                . Remember to click <strong>Save Changes</strong> after updating.
               </p>
             </div>
           </div>
@@ -1401,9 +1433,9 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                   {/* SMTP Card */}
                   <button
                     type="button"
-                    onClick={() => setIntegrations({ ...integrations, deliveryProvider: 'smtp' })}
+                    onClick={() => setIntegrations({ ...integrations, emailProvider: 'smtp' })}
                     className={`p-4 rounded-xl text-left border transition-all cursor-pointer relative flex flex-col justify-between gap-3 ${
-                      integrations.deliveryProvider === 'smtp'
+                      integrations.emailProvider === 'smtp'
                         ? 'border-brand-500 ring-2 ring-brand-500/30 bg-brand-500/5 shadow-sm'
                         : 'border-theme bg-surface hover:border-brand-500/40 text-secondary'
                     }`}
@@ -1420,12 +1452,12 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       </div>
                       <div
                         className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                          integrations.deliveryProvider === 'smtp'
+                          integrations.emailProvider === 'smtp'
                             ? 'border-brand-500 bg-brand-500 text-white'
                             : 'border-theme'
                         }`}
                       >
-                        {integrations.deliveryProvider === 'smtp' && <Check className="w-2.5 h-2.5" />}
+                        {integrations.emailProvider === 'smtp' && <Check className="w-2.5 h-2.5" />}
                       </div>
                     </div>
                     <p className="text-[11px] text-secondary leading-relaxed">
@@ -1436,9 +1468,9 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                   {/* Resend API Card */}
                   <button
                     type="button"
-                    onClick={() => setIntegrations({ ...integrations, deliveryProvider: 'resend' })}
+                    onClick={() => setIntegrations({ ...integrations, emailProvider: 'resend' })}
                     className={`p-4 rounded-xl text-left border transition-all cursor-pointer relative flex flex-col justify-between gap-3 ${
-                      integrations.deliveryProvider === 'resend'
+                      integrations.emailProvider === 'resend'
                         ? 'border-brand-500 ring-2 ring-brand-500/30 bg-brand-500/5 shadow-sm'
                         : 'border-theme bg-surface hover:border-brand-500/40 text-secondary'
                     }`}
@@ -1455,30 +1487,29 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       </div>
                       <div
                         className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                          integrations.deliveryProvider === 'resend'
+                          integrations.emailProvider === 'resend'
                             ? 'border-brand-500 bg-brand-500 text-white'
                             : 'border-theme'
                         }`}
                       >
-                        {integrations.deliveryProvider === 'resend' && <Check className="w-2.5 h-2.5" />}
+                        {integrations.emailProvider === 'resend' && <Check className="w-2.5 h-2.5" />}
                       </div>
                     </div>
                     <p className="text-[11px] text-secondary leading-relaxed">
-                      Enterprise transactional mail infrastructure. Built-in domain authentication, high reputation deliverability, and click/open tracking.
+                      Enterprise transactional mail infrastructure. Built-in domain authentication and reliable deliverability.
                     </p>
                   </button>
                 </div>
               </div>
 
-              {/* Provider Details Form (Smoothly nested in Stage 1) */}
-              {integrations.deliveryProvider === 'smtp' && (
+              {/* Provider Details Form */}
+              {integrations.emailProvider === 'smtp' && (
                 <div className="p-5 rounded-xl bg-surface border border-theme space-y-4">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <h5 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
                       <Server className="w-3.5 h-3.5 text-brand-500" />
                       SMTP Server Authentication
                     </h5>
-                    {/* Quick Presets */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] text-muted font-medium mr-1">Quick Presets:</span>
                       {SMTP_PRESETS.map((p) => (
@@ -1488,8 +1519,8 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                           onClick={() =>
                             setIntegrations({
                               ...integrations,
-                              smtpConfig: {
-                                ...integrations.smtpConfig,
+                              smtp: {
+                                ...(integrations.smtp || {}),
                                 host: p.host,
                                 port: p.port,
                                 secure: p.secure
@@ -1501,8 +1532,30 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                           {p.name}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        disabled={testingProvider === 'smtp'}
+                        onClick={() => handleTestConnection('smtp', { smtp: integrations.smtp })}
+                        className="ml-2 flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${testingProvider === 'smtp' ? 'animate-spin' : ''}`} />
+                        <span>{testingProvider === 'smtp' ? 'Testing...' : 'Test SMTP'}</span>
+                      </button>
                     </div>
                   </div>
+
+                  {testResults.smtp && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
+                        testResults.smtp.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                      }`}
+                    >
+                      {testResults.smtp.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{testResults.smtp.message}</span>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                     <div className="sm:col-span-2 md:col-span-3">
@@ -1510,11 +1563,11 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       <input
                         type="text"
                         placeholder="smtp.gmail.com"
-                        value={integrations.smtpConfig?.host || ''}
+                        value={integrations.smtp?.host || ''}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            smtpConfig: { ...integrations.smtpConfig, host: e.target.value }
+                            smtp: { ...(integrations.smtp || {}), host: e.target.value }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1525,11 +1578,15 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       <input
                         type="number"
                         placeholder="465"
-                        value={integrations.smtpConfig?.port || 465}
+                        value={integrations.smtp?.port || 465}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            smtpConfig: { ...integrations.smtpConfig, port: parseInt(e.target.value) || 465 }
+                            smtp: {
+                              ...(integrations.smtp || {}),
+                              port: parseInt(e.target.value, 10) || 465,
+                              secure: (parseInt(e.target.value, 10) || 465) === 465
+                            }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1545,11 +1602,11 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       <input
                         type="email"
                         placeholder="alex@apexsolutions.io"
-                        value={integrations.smtpConfig?.user || ''}
+                        value={integrations.smtp?.user || ''}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            smtpConfig: { ...integrations.smtpConfig, user: e.target.value }
+                            smtp: { ...(integrations.smtp || {}), user: e.target.value }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1557,19 +1614,17 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-semibold text-secondary">
-                          App Password / Secret
-                        </label>
+                        <label className="text-[11px] font-semibold text-secondary">App Password / Secret</label>
                         <span className="text-[10px] text-muted">16-char Google App Password</span>
                       </div>
                       <input
                         type="password"
                         placeholder="••••••••••••••••"
-                        value={integrations.smtpConfig?.pass || ''}
+                        value={integrations.smtp?.pass || ''}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            smtpConfig: { ...integrations.smtpConfig, pass: e.target.value }
+                            smtp: { ...(integrations.smtp || {}), pass: e.target.value }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1577,46 +1632,83 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                     </div>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-semibold text-secondary block mb-1">
-                      From Display Header (Display Name & Sender Email)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder='"Alex from Apex" <alex@apexsolutions.io>'
-                      value={integrations.smtpConfig?.fromEmail || ''}
-                      onChange={(e) =>
-                        setIntegrations({
-                          ...integrations,
-                          smtpConfig: { ...integrations.smtpConfig, fromEmail: e.target.value }
-                        })
-                      }
-                      className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                    />
-                    <p className="text-[10px] text-muted mt-1">
-                      This exact string will appear in the recipient's "From" field. Use a friendly name with your domain email.
-                    </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-secondary block mb-1">From Name</label>
+                      <input
+                        type="text"
+                        placeholder="Alex Vance"
+                        value={integrations.smtp?.fromName || ''}
+                        onChange={(e) =>
+                          setIntegrations({
+                            ...integrations,
+                            smtp: { ...(integrations.smtp || {}), fromName: e.target.value }
+                          })
+                        }
+                        className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-secondary block mb-1">From Email</label>
+                      <input
+                        type="email"
+                        placeholder="alex@apexsolutions.io"
+                        value={integrations.smtp?.fromEmail || ''}
+                        onChange={(e) =>
+                          setIntegrations({
+                            ...integrations,
+                            smtp: { ...(integrations.smtp || {}), fromEmail: e.target.value }
+                          })
+                        }
+                        className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
 
-              {integrations.deliveryProvider === 'resend' && (
+              {integrations.emailProvider === 'resend' && (
                 <div className="p-5 rounded-xl bg-surface border border-theme space-y-4">
-                  <h5 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
-                    <Key className="w-3.5 h-3.5 text-brand-500" />
-                    Resend API Credentials
-                  </h5>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h5 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
+                      <Key className="w-3.5 h-3.5 text-brand-500" />
+                      Resend API Credentials
+                    </h5>
+                    <button
+                      type="button"
+                      disabled={testingProvider === 'resend'}
+                      onClick={() => handleTestConnection('resend', { apiKey: integrations.resend?.apiKey })}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${testingProvider === 'resend' ? 'animate-spin' : ''}`} />
+                      <span>{testingProvider === 'resend' ? 'Testing...' : 'Test Resend'}</span>
+                    </button>
+                  </div>
+
+                  {testResults.resend && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
+                        testResults.resend.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                      }`}
+                    >
+                      {testResults.resend.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{testResults.resend.message}</span>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-semibold text-secondary block mb-1">Resend API Key</label>
                       <input
                         type="password"
                         placeholder="re_123456789..."
-                        value={integrations.resendConfig?.apiKey || ''}
+                        value={integrations.resend?.apiKey || ''}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            resendConfig: { ...integrations.resendConfig, apiKey: e.target.value }
+                            resend: { ...(integrations.resend || {}), apiKey: e.target.value }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1629,11 +1721,11 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       <input
                         type="email"
                         placeholder="outreach@yourdomain.com"
-                        value={integrations.resendConfig?.fromEmail || ''}
+                        value={integrations.resend?.fromEmail || ''}
                         onChange={(e) =>
                           setIntegrations({
                             ...integrations,
-                            resendConfig: { ...integrations.resendConfig, fromEmail: e.target.value }
+                            resend: { ...(integrations.resend || {}), fromEmail: e.target.value }
                           })
                         }
                         className="w-full bg-card border border-theme rounded-lg px-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
@@ -1641,7 +1733,7 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                     </div>
                   </div>
                   <p className="text-[10px] text-muted">
-                    Sender email must use a domain that is verified with DKIM and SPF records in your Resend account.
+                    Sender email must use a domain verified with DKIM and SPF in your Resend account.
                   </p>
                 </div>
               )}
@@ -1781,6 +1873,17 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                         </span>
                       </button>
 
+                      {/* Test IMAP Button */}
+                      <button
+                        type="button"
+                        disabled={testingProvider === 'imap'}
+                        onClick={() => handleTestConnection('imap', { imap: integrations.imap })}
+                        className="px-3 py-1.5 text-xs font-semibold bg-card hover:bg-card-subtle text-primary border border-theme rounded-lg transition-all flex items-center gap-1.5 flex-shrink-0 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${testingProvider === 'imap' ? 'animate-spin' : ''}`} />
+                        <span>{testingProvider === 'imap' ? 'Testing...' : 'Test IMAP'}</span>
+                      </button>
+
                       {/* Check Inbox Now Action Button */}
                       <button
                         type="button"
@@ -1793,6 +1896,19 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
                       </button>
                     </div>
                   </div>
+
+                  {testResults.imap && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-[11px] flex items-center gap-2 ${
+                        testResults.imap.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                      }`}
+                    >
+                      {testResults.imap.ok ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{testResults.imap.message}</span>
+                    </div>
+                  )}
 
                   {/* Sync Result Alert */}
                   {imapSyncResult && (
@@ -1977,235 +2093,215 @@ We strictly work with B2B SaaS, FinTech, and venture-backed tech startups. We de
               </h4>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                {/* LinkedIn Jobs Engine */}
-                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-primary text-sm flex items-center gap-1.5">
-                        <span>LinkedIn Jobs Engine</span>
-                      </div>
-                      <div className="text-[11px] text-muted">Public guest search & live job parser</div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-sky-500/10 text-sky-600 dark:text-sky-400 font-bold border border-sky-500/20">
-                      Active Sourcing
-                    </span>
-                  </div>
-
-                  <div className="space-y-2 pt-1 border-t border-theme">
-                    <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Sourcing Search Keywords
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Full Stack Developer, AI Engineer, React"
-                        value={integrations.linkedin?.searchKeywords || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            linkedin: { ...(integrations.linkedin || {}), searchKeywords: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Company Page URL (Optional)
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://linkedin.com/company/your-agency"
-                        value={integrations.linkedin?.companyPageUrl || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            linkedin: { ...(integrations.linkedin || {}), companyPageUrl: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-
                 {/* Freelancer.com Projects */}
                 <div className="p-4 rounded-xl bg-card border border-theme shadow-sm space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-bold text-primary text-sm">Freelancer.com Projects</div>
-                      <div className="text-[11px] text-muted">Live project search & optional 1-click Bidding API</div>
+                      <div className="font-bold text-primary text-sm">Freelancer.com Live Projects</div>
+                      <div className="text-[11px] text-muted">Active fixed/hourly client RFPs (≥ $250 / ≥ $25/hr)</div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                      Active API
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntegrations({
+                          ...integrations,
+                          sources: { ...(integrations.sources || {}), freelancerEnabled: integrations.sources?.freelancerEnabled === false }
+                        })
+                      }
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                        integrations.sources?.freelancerEnabled !== false
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-surface text-muted border-theme'
+                      }`}
+                    >
+                      {integrations.sources?.freelancerEnabled !== false ? 'Enabled' : 'Off'}
+                    </button>
                   </div>
-
-                  <div className="space-y-2 pt-1 border-t border-theme">
-                    <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Company Freelancer Username
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. ephlux_solutions"
-                        value={integrations.freelancer?.profileUsername || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            freelancer: { ...(integrations.freelancer || {}), profileUsername: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
+                  <div className="space-y-2 pt-2 border-t border-theme">
+                    <input
+                      type="password"
+                      placeholder="Optional OAuth API token (higher rate limits & client info)"
+                      value={integrations.freelancer?.apiToken || ''}
+                      onChange={(e) =>
+                        setIntegrations({
+                          ...integrations,
+                          freelancer: { ...(integrations.freelancer || {}), apiToken: e.target.value }
+                        })
+                      }
+                      className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-muted">Works publicly even without a token.</span>
+                      <button
+                        type="button"
+                        disabled={testingProvider === 'freelancer'}
+                        onClick={() => handleTestConnection('freelancer', { apiToken: integrations.freelancer?.apiToken })}
+                        className="px-2.5 py-1 rounded text-[10px] font-semibold bg-surface hover:bg-card-subtle border border-theme text-primary cursor-pointer disabled:opacity-50"
+                      >
+                        {testingProvider === 'freelancer' ? 'Testing...' : 'Test Source'}
+                      </button>
                     </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Personal API Token (Optional for automated bidding)
-                      </label>
-                      <input
-                        type="password"
-                        placeholder="Enter token from freelancer.com/developers..."
-                        value={integrations.freelancer?.apiToken || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            freelancer: { ...(integrations.freelancer || {}), apiToken: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
+                    {testResults.freelancer && (
+                      <div className={`text-[10px] ${testResults.freelancer.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                        {testResults.freelancer.message}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Upwork Sourcing & RSS */}
+                {/* PeoplePerHour Live Projects */}
                 <div className="p-4 rounded-xl bg-card border border-theme shadow-sm space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-bold text-primary text-sm">Upwork Proposals & RSS</div>
-                      <div className="text-[11px] text-muted">Live Upwork RSS feed ingestion & guided web dispatch</div>
+                      <div className="font-bold text-primary text-sm">PeoplePerHour Client Projects</div>
+                      <div className="text-[11px] text-muted">Live AI Agent &amp; Tech client project briefs (real dates &amp; USD budgets)</div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                      Active
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntegrations({
+                          ...integrations,
+                          sources: { ...(integrations.sources || {}), peopleperhourEnabled: integrations.sources?.peopleperhourEnabled === false }
+                        })
+                      }
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                        integrations.sources?.peopleperhourEnabled !== false
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-surface text-muted border-theme'
+                      }`}
+                    >
+                      {integrations.sources?.peopleperhourEnabled !== false ? 'Enabled' : 'Off'}
+                    </button>
                   </div>
+                  <div className="pt-2 border-t border-theme flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-muted">Parses public SSR project JSON directly.</span>
+                    <button
+                      type="button"
+                      disabled={testingProvider === 'peopleperhour'}
+                      onClick={() => handleTestConnection('peopleperhour')}
+                      className="px-2.5 py-1 rounded text-[10px] font-semibold bg-surface hover:bg-card-subtle border border-theme text-primary cursor-pointer disabled:opacity-50"
+                    >
+                      {testingProvider === 'peopleperhour' ? 'Testing...' : 'Test Source'}
+                    </button>
+                  </div>
+                  {testResults.peopleperhour && (
+                    <div className={`text-[10px] ${testResults.peopleperhour.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                      {testResults.peopleperhour.message}
+                    </div>
+                  )}
+                </div>
 
-                  <div className="space-y-2 pt-1 border-t border-theme">
+                {/* Y Combinator / Hacker News */}
+                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm flex flex-col justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Target Search Keywords
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Next.js, Node.js, AI Agent, Python"
-                        value={integrations.upwork?.searchKeywords || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            upwork: { ...(integrations.upwork || {}), searchKeywords: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
+                      <div className="font-bold text-primary text-sm">YC / Hacker News Freelance</div>
+                      <div className="text-[11px] text-muted">Real recent &ldquo;SEEKING FREELANCER&rdquo; &amp; contract posts only (≤ 45 days)</div>
                     </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-secondary block mb-1">
-                        Upwork Agency / Profile URL
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://www.upwork.com/ag/your-agency"
-                        value={integrations.upwork?.profileUrl || ''}
-                        onChange={(e) =>
-                          setIntegrations({
-                            ...integrations,
-                            upwork: { ...(integrations.upwork || {}), profileUrl: e.target.value }
-                          })
-                        }
-                        className="w-full bg-surface border border-theme rounded-lg px-3 py-1.5 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntegrations({
+                          ...integrations,
+                          sources: { ...(integrations.sources || {}), hnEnabled: integrations.sources?.hnEnabled === false }
+                        })
+                      }
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                        integrations.sources?.hnEnabled !== false
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-surface text-muted border-theme'
+                      }`}
+                    >
+                      {integrations.sources?.hnEnabled !== false ? 'Enabled' : 'Off'}
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-muted bg-surface p-2 rounded-lg border border-theme">
+                    Zero fabricated timestamps — excludes full-time employee roles &amp; stale threads.
                   </div>
                 </div>
 
-                {/* RemoteOK Tech API */}
-                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <div className="font-bold text-primary text-sm">RemoteOK Tech API</div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                        Active Feed
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-muted">
-                      Direct REST API connection pulling verified remote developer and AI engineering roles.
-                    </div>
+                {/* Opt-in Secondary Contract Feeds */}
+                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm space-y-2.5">
+                  <div>
+                    <div className="font-bold text-primary text-sm">Optional Contract-Only Feeds</div>
+                    <div className="text-[11px] text-muted">Off by default (lower volume, mixed with employee jobs)</div>
                   </div>
-                  <div className="mt-3 text-[11px] text-secondary bg-surface p-2 rounded-lg border border-theme">
-                    Auto-polled during scheduled discovery rounds.
+                  <div className="flex flex-wrap gap-2 pt-1 border-t border-theme">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntegrations({
+                          ...integrations,
+                          sources: { ...(integrations.sources || {}), remotiveEnabled: !integrations.sources?.remotiveEnabled }
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                        integrations.sources?.remotiveEnabled
+                          ? 'bg-brand-500/10 text-brand-500 border-brand-500/30'
+                          : 'bg-surface text-secondary border-theme'
+                      }`}
+                    >
+                      Remotive Contracts: {integrations.sources?.remotiveEnabled ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIntegrations({
+                          ...integrations,
+                          sources: { ...(integrations.sources || {}), remoteokEnabled: !integrations.sources?.remoteokEnabled }
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                        integrations.sources?.remoteokEnabled
+                          ? 'bg-brand-500/10 text-brand-500 border-brand-500/30'
+                          : 'bg-surface text-secondary border-theme'
+                      }`}
+                    >
+                      RemoteOK Contracts: {integrations.sources?.remoteokEnabled ? 'ON' : 'OFF'}
+                    </button>
                   </div>
                 </div>
+              </div>
 
-                {/* WeWorkRemotely RSS Feed */}
-                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <div className="font-bold text-primary text-sm">WeWorkRemotely Feed</div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                        Active Feed
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-muted">
-                      Official full-stack and backend programming category feed with escrow contract verification.
-                    </div>
-                  </div>
-                  <div className="mt-3 text-[11px] text-secondary bg-surface p-2 rounded-lg border border-theme">
-                    Auto-polled during scheduled discovery rounds.
-                  </div>
-                </div>
-
-                {/* Y Combinator & Hacker News API */}
-                <div className="p-4 rounded-xl bg-card border border-theme shadow-sm flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <div className="font-bold text-primary text-sm">Y Combinator & Hacker News</div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
-                        Active Feed
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-muted">
-                      Firebase API connection monitoring monthly Who is Hiring threads and early startup founder requests.
-                    </div>
-                  </div>
-                  <div className="mt-3 text-[11px] text-secondary bg-surface p-2 rounded-lg border border-theme">
-                    Auto-polled during scheduled discovery rounds.
-                  </div>
-                </div>
+              <div className="p-4 rounded-xl bg-surface border border-theme text-[11px] text-secondary space-y-1">
+                <div className="font-semibold text-primary">Upwork, Guru, Contra &amp; Hubstaff Talent</div>
+                <p>
+                  Upwork discontinued public RSS in Aug 2024; Guru and Hubstaff return <code>403</code> and Contra requires a Cloudflare challenge. Forward saved-search email alerts from those platforms into the <strong>Inbound Lead Webhook</strong> below (via Resend Inbound, Mailgun, Zapier, or n8n) — SSOC parses them with Gemini Helium and deduplicates automatically.
+                </p>
               </div>
             </div>
 
             {/* Apollo.io Configuration */}
             <div className="p-5 rounded-xl bg-card border border-theme space-y-3 shadow-sm">
-              <div>
-                <h4 className="text-xs font-bold text-primary">Apollo.io Direct B2B Prospecting</h4>
-                <p className="text-[11px] text-secondary mt-0.5">
-                  Search and pull decision-makers (Founders, CTOs, VPs) matching your target keywords.
-                </p>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h4 className="text-xs font-bold text-primary">Apollo.io Verified Founder Discovery</h4>
+                  <p className="text-[11px] text-secondary mt-0.5">
+                    Uses Apollo&apos;s current <code>X-Api-Key</code> header auth to pull real startup Founders, CEOs &amp; CTOs with LinkedIn URLs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={testingProvider === 'apollo'}
+                  onClick={() => handleTestConnection('apollo', { apiKey: integrations.apolloApiKey })}
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-surface hover:bg-card-subtle border border-theme text-primary cursor-pointer disabled:opacity-50"
+                >
+                  {testingProvider === 'apollo' ? 'Testing...' : 'Test Apollo'}
+                </button>
               </div>
 
-              <div>
-                <label className="text-[11px] font-semibold text-secondary block mb-1">
-                  Apollo.io API Key
-                </label>
-                <input
-                  type="password"
-                  placeholder="Enter Apollo API Key or keep in server/.env..."
-                  value={integrations.apolloApiKey || ''}
-                  onChange={(e) => setIntegrations({ ...integrations, apolloApiKey: e.target.value })}
-                  className="w-full bg-surface border border-theme rounded-lg px-3 py-2 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
-                />
-              </div>
+              <input
+                type="password"
+                placeholder="Enter Apollo API Key or set APOLLO_API_KEY in Vercel env..."
+                value={integrations.apolloApiKey || ''}
+                onChange={(e) => setIntegrations({ ...integrations, apolloApiKey: e.target.value })}
+                className="w-full bg-surface border border-theme rounded-lg px-3 py-2 text-xs text-primary font-mono placeholder:text-muted focus:outline-none focus:border-brand-500"
+              />
+              {testResults.apollo && (
+                <div className={`text-[11px] ${testResults.apollo.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {testResults.apollo.message}
+                </div>
+              )}
             </div>
 
             {/* Inbound Webhook Card */}

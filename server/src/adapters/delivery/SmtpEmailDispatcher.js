@@ -6,41 +6,73 @@ export class SmtpEmailDispatcher extends BaseDeliveryDispatcher {
     super('SMTP Email Dispatcher', 'email');
   }
 
-  async dispatch({ lead, subject, messageBody, companyProfile, integrationConfig }) {
+  resolveConfig(integrationConfig = {}) {
+    const smtp = integrationConfig?.smtp || {};
+    const port = Number(smtp.port || process.env.SMTP_PORT || 587);
+    const host = (smtp.host || process.env.SMTP_HOST || '').trim();
+    const user = (smtp.user || process.env.SMTP_USER || '').trim();
+    const pass = smtp.pass || process.env.SMTP_PASS || '';
+    const secure = typeof smtp.secure === 'boolean' ? smtp.secure : port === 465;
+    const fromEmail = (smtp.fromEmail || process.env.SMTP_FROM || user).trim();
+    const fromName = (smtp.fromName || '').trim();
+    return { host, port, user, pass, secure, fromEmail, fromName };
+  }
+
+  async verify(integrationConfig = {}) {
+    const { host, port, user, pass, secure } = this.resolveConfig(integrationConfig);
+    if (!host || !user || !pass) {
+      throw new Error('Incomplete SMTP credentials: host, user, and password are required.');
+    }
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 10000,
+      greetingTimeout: 8000,
+      socketTimeout: 12000
+    });
+    await transporter.verify();
+    return { ok: true, host, port, user };
+  }
+
+  async dispatch({ lead, subject, messageBody, companyProfile = {}, integrationConfig = {} }) {
     const toEmail = lead?.clientInfo?.email;
     if (!toEmail) {
-      throw new Error('Client email address is missing. Use manual dispatch or update client info.');
+      throw new Error('Client email address is missing. Use manual dispatch or add the client email first.');
     }
 
-    const host = integrationConfig?.smtp?.host || process.env.SMTP_HOST;
-    const port = integrationConfig?.smtp?.port || Number(process.env.SMTP_PORT) || 587;
-    const user = integrationConfig?.smtp?.user || process.env.SMTP_USER;
-    const pass = integrationConfig?.smtp?.pass || process.env.SMTP_PASS;
-    const secure = integrationConfig?.smtp?.secure ?? (port === 465);
-
+    const { host, port, user, pass, secure, fromEmail, fromName } = this.resolveConfig(integrationConfig);
     if (!host || !user || !pass) {
-      throw new Error('SMTP credentials are not configured in .env or Integration Settings (host, user, pass required).');
+      throw new Error('SMTP credentials are not configured in Settings → Delivery Channels (host, user, pass required).');
     }
 
     const transporter = nodemailer.createTransport({
       host,
       port,
       secure,
-      auth: {
-        user,
-        pass
-      }
+      auth: { user, pass },
+      connectionTimeout: 10000,
+      greetingTimeout: 8000,
+      socketTimeout: 12000
     });
 
-    const fromAddress = smtp.fromEmail || companyProfile.senderEmail || smtp.user;
-    const fromName = smtp.fromName || companyProfile.senderName || 'Sales Team';
+    const senderAddress = fromEmail || companyProfile.senderEmail || user;
+    const senderName = fromName || companyProfile.senderName || companyProfile.name || 'Team';
+    const replyTo = companyProfile.senderEmail || senderAddress;
+    const safeHtml = String(messageBody || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br/>');
 
     const info = await transporter.sendMail({
-      from: `"${fromName}" <${fromAddress}>`,
+      from: `"${senderName.replace(/"/g, '')}" <${senderAddress}>`,
+      replyTo,
       to: toEmail,
       subject: subject || `Regarding ${lead.title}`,
       text: messageBody,
-      html: messageBody.replace(/\n/g, '<br/>')
+      html: safeHtml
     });
 
     return {

@@ -284,40 +284,35 @@ export async function syncAllCompanyProfiles(companyId) {
     }
   }
 
-  // 2. Scrape Upwork if present
+  // 2. Upwork & LinkedIn actively block unauthenticated server scraping (403/999 anti-bot walls).
+  // Preserve any user-provided headline/overview instead of polluting AI prompts with bot-block error notes.
   const upworkUrl =
     profile.upworkProfileUrl ||
     profile.profileLinks?.find((p) => p.platform?.toLowerCase() === 'upwork')?.url;
-
   if (upworkUrl && upworkUrl.trim().startsWith('http')) {
-    try {
-      const upworkData = await scrapeUpworkProfile(upworkUrl);
-      if (upworkData) {
-        profile.upworkProfileUrl = upworkUrl;
-        profile.upworkData = upworkData;
-        results.upworkSynced = true;
-      }
-    } catch (e) {
-      console.error('[ProfileScraper] Upwork sync failed:', e.message);
-    }
+    profile.upworkProfileUrl = upworkUrl.trim();
+    results.upworkSynced = Boolean(profile.upworkData?.rawTextSummary && !profile.upworkData.rawTextSummary.includes('registered at:'));
+    results.upworkNote = 'Upwork blocks automated scraping — paste your Upwork headline/overview directly for accurate AI audits.';
   }
 
-  // 3. Scrape LinkedIn if present
   const linkedinUrl =
     profile.linkedinProfileUrl ||
     profile.profileLinks?.find((p) => p.platform?.toLowerCase() === 'linkedin')?.url;
-
   if (linkedinUrl && linkedinUrl.trim().startsWith('http')) {
-    try {
-      const linkedinData = await scrapeLinkedInProfile(linkedinUrl);
-      if (linkedinData) {
-        profile.linkedinProfileUrl = linkedinUrl;
-        profile.linkedinData = linkedinData;
-        results.linkedinSynced = true;
-      }
-    } catch (e) {
-      console.error('[ProfileScraper] LinkedIn sync failed:', e.message);
-    }
+    profile.linkedinProfileUrl = linkedinUrl.trim();
+    results.linkedinSynced = Boolean(profile.linkedinData?.rawTextSummary && !profile.linkedinData.rawTextSummary.includes('registered at:'));
+    results.linkedinNote = 'LinkedIn blocks automated scraping — paste your LinkedIn About/Headline directly for accurate AI audits.';
+  }
+
+  // Clean out any legacy error-note pollution left by older scraper runs
+  if (profile.upworkData?.rawTextSummary?.includes('registered at:')) {
+    profile.upworkData.rawTextSummary = '';
+  }
+  if (profile.linkedinData?.rawTextSummary?.includes('registered at:')) {
+    profile.linkedinData.rawTextSummary = '';
+  }
+  if (profile.websiteData?.rawTextSummary?.startsWith('Could not fetch')) {
+    profile.websiteData.rawTextSummary = '';
   }
 
   await profile.save();

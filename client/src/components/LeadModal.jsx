@@ -34,6 +34,7 @@ import CustomSelect from './CustomSelect.jsx';
 export default function LeadModal({
   lead,
   company,
+  emailProvider = 'manual',
   onClose,
   onUpdateStage,
   onRunAudit,
@@ -965,6 +966,8 @@ export default function LeadModal({
                     <span>
                       {lead.platform === 'freelancer'
                         ? 'Copy Pitch & Open Freelancer Listing ↗'
+                        : lead.platform === 'peopleperhour'
+                        ? 'Copy Pitch & Open PeoplePerHour ↗'
                         : lead.platform === 'upwork'
                         ? 'Copy Pitch & Open Upwork Job ↗'
                         : lead.platform === 'linkedin'
@@ -973,15 +976,19 @@ export default function LeadModal({
                     </span>
                   </button>
 
-                  {/* Direct Automated Dispatch (Email via SMTP / Google Workspace) */}
+                  {/* Direct Automated Dispatch (uses workspace emailProvider: Resend or SMTP) */}
                   {lead.clientInfo?.email ? (
                     <button
-                      onClick={() => handleDispatch('smtp')}
+                      onClick={() => handleDispatch(emailProvider === 'resend' ? 'resend' : 'smtp')}
                       disabled={isSending}
                       className="flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 active:scale-95 rounded-xl shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50 cursor-pointer"
                     >
                       <Send className="w-4 h-4" />
-                      <span>{isSending ? 'Dispatching Direct Email...' : `Send Email to ${lead.clientInfo.email}`}</span>
+                      <span>
+                        {isSending
+                          ? 'Dispatching Direct Email...'
+                          : `Send via ${emailProvider === 'resend' ? 'Resend' : 'SMTP'} to ${lead.clientInfo.email}`}
+                      </span>
                     </button>
                   ) : (
                     <button
@@ -1019,10 +1026,10 @@ export default function LeadModal({
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300 flex items-center gap-2">
                     <Clock className="w-4 h-4 text-purple-500 dark:text-purple-400" />
-                    Automated Follow-up Sequence (6 Touches Across 4 Months)
+                    Automated Follow-up Sequence (3 Touches)
                   </h3>
                   <p className="text-[11px] text-secondary mt-1 max-w-2xl">
-                    Cadence: Day 7 → Day 21 → Monthly check-ins for 4 months. Sequences halt instantly if the client replies. Leads without a response after 4 months are automatically moved to <strong>9. Lost</strong>.
+                    Cadence: Day 4 → Day 10 → Day 21. Sequences halt instantly if the client replies. Unresponsive leads are auto-pruned after Day 45–60 so the pipeline stays clean.
                   </p>
                 </div>
 
@@ -1047,22 +1054,16 @@ export default function LeadModal({
                 {(lead.followUps?.length
                   ? lead.followUps
                   : [
-                      { stage: 'day_7', delayDays: 7, status: 'pending', subject: 'Technical Value-Add Architecture Tip & Demo Check' },
-                      { stage: 'day_21', delayDays: 21, status: 'pending', subject: 'Re-checking Priorities & Architectural Blueprint' },
-                      { stage: 'month_1', delayDays: 51, status: 'pending', subject: 'Month 1 Check-in & Engineering Bandwidth Update' },
-                      { stage: 'month_2', delayDays: 81, status: 'pending', subject: 'Month 2 Periodic Follow-up & Implementation Review' },
-                      { stage: 'month_3', delayDays: 111, status: 'pending', subject: 'Month 3 Initiative Progress Check' },
-                      { stage: 'month_4', delayDays: 141, status: 'pending', subject: 'Final Check-in (Auto-Closed to Lost if no reply)' }
+                      { stage: 'day_4', delayDays: 4, status: 'pending', subject: 'Day 4: One useful technical tip / risk note' },
+                      { stage: 'day_10', delayDays: 10, status: 'pending', subject: 'Day 10: Scope & milestone check-in' },
+                      { stage: 'day_21', delayDays: 21, status: 'pending', subject: 'Day 21: Polite close-the-loop note' }
                     ]
                 ).map((followUp, idx) => {
                   const getTimingBadge = (f, i) => {
-                    if (f.delayDays === 7 || f.stage === 'day_7') return 'Touch 1: Day 7 (Week 1)';
-                    if (f.delayDays === 21 || f.stage === 'day_21') return 'Touch 2: Day 21 (Week 3)';
-                    if (f.delayDays === 51 || f.stage === 'month_1') return 'Touch 3: Month 1 (+30d)';
-                    if (f.delayDays === 81 || f.stage === 'month_2') return 'Touch 4: Month 2 (+60d)';
-                    if (f.delayDays === 111 || f.stage === 'month_3') return 'Touch 5: Month 3 (+90d)';
-                    if (f.delayDays === 141 || f.stage === 'month_4') return 'Touch 6: Month 4 (Final Touch)';
-                    return `Touch ${i + 1}: After ${f.delayDays || 7} Days`;
+                    if (f.delayDays === 4 || f.stage === 'day_4') return 'Touch 1: Day 4';
+                    if (f.delayDays === 10 || f.stage === 'day_10') return 'Touch 2: Day 10';
+                    if (f.delayDays === 21 || f.stage === 'day_21') return 'Touch 3: Day 21 (Final)';
+                    return `Touch ${i + 1}: After ${f.delayDays || 4} Days`;
                   };
 
                   return (
@@ -1112,7 +1113,7 @@ export default function LeadModal({
               <div className="p-4 rounded-xl bg-card-subtle border border-theme flex items-center gap-3 text-xs text-muted shadow-sm">
                 <AlertCircle className="w-4 h-4 text-brand-500 flex-shrink-0" />
                 <span>
-                  <strong>Automated Lost Pipeline Protection:</strong> If all 6 touches across the 4-month cadence conclude without a client response, the system automatically marks this lead as <strong>9. Lost</strong> so your active funnel stays pristine. You can still message, review, or manually move the lead back to any stage at any time.
+                  <strong>Auto-Cleanup:</strong> Leads without a response after all 3 follow-ups conclude are automatically removed after Day 45–60 so the active pipeline stays clean.
                 </span>
               </div>
             </div>

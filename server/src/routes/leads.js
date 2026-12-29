@@ -237,7 +237,7 @@ router.post('/paste-parse', async (req, res) => {
 
     let parsed;
     if (apiKey) {
-      parsed = await parseRawJobText(rawText, apiKey, config?.geminiModel);
+      parsed = await parseRawJobText(rawText, apiKey, config?.geminiModel, config?.geminiThinkingLevel);
     } else {
       // Heuristic fallback if no API key yet
       const lines = rawText.split('\n').filter(Boolean);
@@ -274,9 +274,13 @@ router.post('/import-url', async (req, res) => {
     const lowerUrl = url.toLowerCase();
     if (lowerUrl.includes('linkedin.com')) platform = 'linkedin';
     else if (lowerUrl.includes('freelancer.com')) platform = 'freelancer';
+    else if (lowerUrl.includes('peopleperhour.com')) platform = 'peopleperhour';
     else if (lowerUrl.includes('upwork.com')) platform = 'upwork';
+    else if (lowerUrl.includes('guru.com')) platform = 'guru';
+    else if (lowerUrl.includes('contra.com')) platform = 'contra';
+    else if (lowerUrl.includes('remotive.com')) platform = 'remotive';
     else if (lowerUrl.includes('remoteok.com')) platform = 'remoteok';
-    else if (lowerUrl.includes('weworkremotely.com')) platform = 'weworkremotely';
+    else if (lowerUrl.includes('news.ycombinator.com')) platform = 'ycombinator';
 
     let jobTitle = '';
     let companyName = '';
@@ -344,7 +348,8 @@ router.post('/import-url', async (req, res) => {
           { title: jobTitle, description, platform, budget: { amount: 0, type: 'unspecified' }, skillsRequired: [] },
           companyProfile,
           apiKey,
-          config?.geminiModel
+          config?.geminiModel,
+          config?.geminiThinkingLevel
         );
         matchScore = audit.matchScore;
         matchReasoning = audit.matchReasoning;
@@ -354,7 +359,8 @@ router.post('/import-url', async (req, res) => {
           { title: jobTitle, description, platform, clientName: companyName, clientInfo: { company: companyName } },
           companyProfile,
           apiKey,
-          config?.geminiModel
+          config?.geminiModel,
+          config?.geminiThinkingLevel
         );
         pitchDraft = {
           subject: pitch.subject,
@@ -469,7 +475,7 @@ router.post('/:id/audit', async (req, res) => {
       });
     }
 
-    const audit = await scoreAndAuditLead(lead, companyProfile, apiKey, config?.geminiModel);
+    const audit = await scoreAndAuditLead(lead, companyProfile, apiKey, config?.geminiModel, config?.geminiThinkingLevel);
 
     lead.matchScore = audit.matchScore || 75;
     lead.matchReasoning = audit.matchReasoning || '';
@@ -513,7 +519,7 @@ router.post('/:id/video', async (req, res) => {
 
     if (apiKey) {
       try {
-        const pitch = await generatePitchDraft(lead, companyProfile, apiKey, config?.geminiModel);
+        const pitch = await generatePitchDraft(lead, companyProfile, apiKey, config?.geminiModel, config?.geminiThinkingLevel);
         lead.pitchDraft = {
           subject: pitch.subject || `Demo regarding ${lead.title}`,
           body: pitch.body || '',
@@ -555,7 +561,7 @@ router.post('/:id/generate-pitch', async (req, res) => {
       return res.status(400).json({ error: 'Gemini API key is required in Settings.' });
     }
 
-    const pitch = await generatePitchDraft(lead, companyProfile, apiKey, config?.geminiModel);
+    const pitch = await generatePitchDraft(lead, companyProfile, apiKey, config?.geminiModel, config?.geminiThinkingLevel);
     lead.pitchDraft = {
       subject: pitch.subject,
       body: pitch.body,
@@ -565,7 +571,7 @@ router.post('/:id/generate-pitch', async (req, res) => {
 
     lead.activityLogs.push({
       action: 'Pitch Draft Generated',
-      details: `Generated personalized pitch draft using ${config?.geminiModel || 'Gemini'}`
+      details: `Generated personalized pitch draft using ${config?.geminiModel || 'gemini-helium'}`
     });
 
     await lead.save();
@@ -620,65 +626,54 @@ router.post('/:id/send', async (req, res) => {
       details: dispatchResult.details || `Sent via ${provider}`
     });
 
-    // Initialize 3-touch Follow-Up schedule: Day 2, Day 7, Day 21
+    // Initialize tightened 3-touch follow-up schedule: Day 4, Day 10, Day 21
     const apiKey = config.geminiApiKey || process.env.GEMINI_API_KEY;
     let followUpTexts = null;
     if (apiKey) {
       try {
-        followUpTexts = await generateFollowUpSequence(lead, companyProfile, apiKey, config.geminiModel);
+        followUpTexts = await generateFollowUpSequence(lead, companyProfile, apiKey, config.geminiModel, config.geminiThinkingLevel);
       } catch (aiErr) {
         console.warn('[Dispatch] Could not auto-generate follow-up sequence:', aiErr.message);
       }
     }
 
+    const clientGreeting =
+      lead.clientInfo?.name && !/hiring lead|project client|unknown/i.test(lead.clientInfo.name)
+        ? lead.clientInfo.name.split(' ')[0]
+        : 'there';
+    const senderLabel = companyProfile.senderName || companyProfile.name || 'Team';
+    const demoLine = lead.demoVideoUrl ? ` Here is the walkthrough link again: ${lead.demoVideoUrl}` : '';
+
     lead.followUps = [
       {
-        stage: 'day_7',
-        delayDays: 7,
+        stage: 'day_4',
+        delayDays: 4,
         status: 'pending',
-        scheduledDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        subject: followUpTexts?.day_7?.subject || `Thought you might find this helpful regarding ${lead.title}`,
-        body: followUpTexts?.day_7?.body || `Hi ${lead.clientInfo?.name || 'there'},\n\nFollowing up on my previous message regarding ${lead.title}. Just wanted to check if you had a chance to view the 60-second video demo I prepared: ${lead.demoVideoUrl || ''}.\n\nWould you be open to a 10-minute chat this week?\n\nBest,\n${companyProfile.senderName}`
+        scheduledDate: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000),
+        subject: followUpTexts?.day_4?.subject || `Re: ${finalSubject}`,
+        body:
+          followUpTexts?.day_4?.body ||
+          `Hi ${clientGreeting},\n\nQuick follow-up on ${lead.title}.${demoLine} Happy to break down milestones or answer any technical questions if you're still narrowing down options.\n\n${senderLabel}`
+      },
+      {
+        stage: 'day_10',
+        delayDays: 10,
+        status: 'pending',
+        scheduledDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+        subject: followUpTexts?.day_10?.subject || `Re: ${finalSubject}`,
+        body:
+          followUpTexts?.day_10?.body ||
+          `Hi ${clientGreeting},\n\nChecking back in to see if scope or timeline shifted for ${lead.title}. If you'd like a concise cost & milestone outline before deciding, let me know.\n\n${senderLabel}`
       },
       {
         stage: 'day_21',
         delayDays: 21,
         status: 'pending',
         scheduledDate: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),
-        subject: followUpTexts?.day_21?.subject || `Re-checking priorities on ${lead.title}`,
-        body: followUpTexts?.day_21?.body || `Hi ${lead.clientInfo?.name || 'there'},\n\nRe-surfacing this in case ${lead.title} is still on your radar. We recently delivered an identical solution and I would love to share key benchmarks with you.\n\nBest,\n${companyProfile.senderName}`
-      },
-      {
-        stage: 'month_1',
-        delayDays: 51,
-        status: 'pending',
-        scheduledDate: new Date(Date.now() + 51 * 24 * 60 * 60 * 1000),
-        subject: `Monthly check-in regarding ${lead.title}`,
-        body: `Hi ${lead.clientInfo?.name || 'there'},\n\nChecking back in to see if you are still looking for support with ${lead.title}. Our team has specialized engineering bandwidth ready if you would like to revisit this.\n\nBest,\n${companyProfile.senderName}`
-      },
-      {
-        stage: 'month_2',
-        delayDays: 81,
-        status: 'pending',
-        scheduledDate: new Date(Date.now() + 81 * 24 * 60 * 60 * 1000),
-        subject: `Quick update on ${lead.title}`,
-        body: `Hi ${lead.clientInfo?.name || 'there'},\n\nFollowing up with a quick touchpoint regarding ${lead.title}. Let me know if priorities have evolved and we can schedule a quick implementation review.\n\nBest,\n${companyProfile.senderName}`
-      },
-      {
-        stage: 'month_3',
-        delayDays: 111,
-        status: 'pending',
-        scheduledDate: new Date(Date.now() + 111 * 24 * 60 * 60 * 1000),
-        subject: `Project check-in: ${lead.title}`,
-        body: `Hi ${lead.clientInfo?.name || 'there'},\n\nReaching out to see if the initiative for ${lead.title} is currently active. Happy to answer any technical questions or provide a tailored estimate whenever you are ready.\n\nBest,\n${companyProfile.senderName}`
-      },
-      {
-        stage: 'month_4',
-        delayDays: 141,
-        status: 'pending',
-        scheduledDate: new Date(Date.now() + 141 * 24 * 60 * 60 * 1000),
-        subject: `Final follow-up on ${lead.title}`,
-        body: `Hi ${lead.clientInfo?.name || 'there'},\n\nThis is my final check-in regarding ${lead.title}. I assume your priorities may have shifted, so I will close this file on our end to respect your inbox. If you ever need assistance in the future, don't hesitate to reach back out!\n\nBest,\n${companyProfile.senderName}`
+        subject: followUpTexts?.day_21?.subject || `Closing the loop on ${lead.title}`,
+        body:
+          followUpTexts?.day_21?.body ||
+          `Hi ${clientGreeting},\n\nI'll assume ${lead.title} is handled or paused for now, so I won't keep nudging. Feel free to reach back out if anything comes up later.\n\n${senderLabel}`
       }
     ];
 

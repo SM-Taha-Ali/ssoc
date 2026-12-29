@@ -1,201 +1,239 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import axios from 'axios';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
-let cachedAvailableModels = null;
-let lastModelFetch = 0;
+export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const DEFAULT_THINKING_LEVEL = 'medium';
 
-/**
- * Extracts and parses valid JSON from LLM string output, even if wrapped in markdown blocks
- */
-function cleanAndParseJSON(text) {
-  try {
-    const trimmed = text.trim();
-    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-      return JSON.parse(trimmed);
-    }
-    const match = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-    if (match && match[1]) {
-      return JSON.parse(match[1].trim());
-    }
-    const firstBrace = trimmed.search(/[\{\[]/);
-    const lastBrace = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'));
-    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(trimmed.substring(firstBrace, lastBrace + 1));
-    }
-    throw new Error('No valid JSON block detected in response.');
-  } catch (error) {
-    console.error('[Gemini JSON Parse Error]:', error.message, 'Raw text:', text);
-    throw error;
-  }
-}
+export const SUPPORTED_GEMINI_MODELS = [
+  { id: 'gemini-helium', label: 'Gemini Helium', description: 'Recommended default — fast, sharp reasoning & low token waste' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', description: 'Fallback workhorse model' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite', description: 'Lowest-cost high-throughput fallback' }
+];
 
-/**
- * The 3 Supported Gemini 3 Models in SSOC:
- * Display Label <-> Real API Model Key
- */
-export const SUPPORTED_GEMINI_MODELS = {
-  'Gemini 3.8 Flash': 'gemini-3.8-flash',
-  'Gemini 3.7 Flash': 'gemini-3.7-flash',
-  'Gemini 3.5 Flash Lite': 'gemini-3.5-flash-lite',
+const MODEL_ALIASES = {
+  'gemini helium': 'gemini-helium',
+  'gemini helium (medium)': 'gemini-helium',
+  'gemini-helium': 'gemini-helium',
+  'gemini-helium-medium': 'gemini-helium',
+  'gemini 3.8 flash': 'gemini-3.8-flash',
   'gemini-3.8-flash': 'gemini-3.8-flash',
-  'gemini-3.7-flash': 'gemini-3.7-flash',
+  'gemini 3.7 flash': 'gemini-3.8-flash',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
+  'gemini 3.5 flash lite': 'gemini-3.5-flash-lite',
   'gemini-3.5-flash-lite': 'gemini-3.5-flash-lite',
-  'gemini-2.5-flash': 'gemini-2.5-flash',
-  'gemini-flash-latest': 'gemini-flash-latest'
+  'gemini-2.5-flash': 'gemini-2.5-flash'
 };
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+const THINKING_LEVEL_MAP = {
+  minimal: ThinkingLevel.MINIMAL,
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH
+};
 
 /**
- * Normalizes user-selected model names or settings into the real Gemini API model key.
- * Defaults to 'gemini-3.8-flash' (Gemini 3.8 Flash).
+ * Normalizes legacy display names or model keys into canonical Gemini API model IDs.
  */
 export function resolveGeminiModelName(modelName) {
   if (!modelName) return DEFAULT_GEMINI_MODEL;
-  const trimmed = String(modelName).trim();
-  if (SUPPORTED_GEMINI_MODELS[trimmed]) {
-    return SUPPORTED_GEMINI_MODELS[trimmed];
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.includes('3.8')) return 'gemini-3.8-flash';
-  if (lower.includes('3.7')) return 'gemini-3.7-flash';
+  const lower = String(modelName).trim().toLowerCase();
+  if (MODEL_ALIASES[lower]) return MODEL_ALIASES[lower];
+  if (lower.includes('helium')) return 'gemini-helium';
   if (lower.includes('3.5') || lower.includes('lite')) return 'gemini-3.5-flash-lite';
+  if (lower.includes('3.8') || lower.includes('3.7')) return 'gemini-3.8-flash';
   if (lower.includes('2.5')) return 'gemini-2.5-flash';
   return DEFAULT_GEMINI_MODEL;
 }
 
-/**
- * Builds an intelligent fallback sequence prioritizing the user's choice,
- * followed by peer Gemini 3 tiers, and finally high-capacity production tiers.
- */
-export function getCandidateModelChain(targetModel) {
-  const primary = targetModel;
-  let alternatives = [];
-  if (primary === 'gemini-3.5-flash-lite') {
-    alternatives = ['gemini-3.7-flash', 'gemini-3.8-flash'];
-  } else if (primary === 'gemini-3.7-flash') {
-    alternatives = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-  } else {
-    alternatives = ['gemini-3.7-flash', 'gemini-3.5-flash-lite'];
-  }
+export function resolveThinkingLevel(level) {
+  const lower = String(level || DEFAULT_THINKING_LEVEL).trim().toLowerCase();
+  return THINKING_LEVEL_MAP[lower] ? lower : DEFAULT_THINKING_LEVEL;
+}
 
-  const stableTiers = ['gemini-2.5-flash', 'gemini-flash-latest'];
-  return [primary, ...alternatives, ...stableTiers].filter((v, i, a) => a.indexOf(v) === i && Boolean(v));
+export function getCandidateModelChain(targetModel) {
+  const primary = resolveGeminiModelName(targetModel);
+  const fallbacks = ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  return [primary, ...fallbacks].filter((v, i, a) => a.indexOf(v) === i);
 }
 
 /**
- * Executes a Gemini prompt with the selected Gemini model.
- * Resilient against temporary 503 high-demand bursts with backoff and graceful fallback.
+ * Extracts and parses valid JSON from LLM string output, tolerating markdown fences.
  */
-async function executeGeminiPrompt(apiKeyOverride, modelNameOverride, prompt) {
+function cleanAndParseJSON(text) {
+  if (!text || typeof text !== 'string') {
+    throw new Error('Empty response received from Gemini.');
+  }
+  const trimmed = text.trim();
+  try {
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+      return JSON.parse(trimmed);
+    }
+    const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+    if (fence && fence[1]) {
+      return JSON.parse(fence[1].trim());
+    }
+    const firstBrace = trimmed.search(/[\{\[]/);
+    const lastBrace = Math.max(trimmed.lastIndexOf('}'), trimmed.lastIndexOf(']'));
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(trimmed.substring(firstBrace, lastBrace + 1));
+    }
+    throw new Error('No valid JSON block detected in response.');
+  } catch (err) {
+    console.error('[Gemini JSON Parse Error]:', err.message, 'Snippet:', trimmed.slice(0, 300));
+    throw err;
+  }
+}
+
+function buildCompanyContext(companyProfile = {}) {
+  const parts = [
+    `Agency Name: ${companyProfile.name || 'Agency'}`,
+    companyProfile.tagline ? `Tagline: ${companyProfile.tagline}` : '',
+    companyProfile.valueProposition ? `Value Proposition: ${companyProfile.valueProposition}` : '',
+    companyProfile.targetServices?.length ? `Services: ${companyProfile.targetServices.join('; ')}` : '',
+    companyProfile.coreStrengths?.length ? `Core Strengths: ${companyProfile.coreStrengths.join('; ')}` : '',
+    companyProfile.targetKeywords?.length ? `Tech Stack: ${companyProfile.targetKeywords.join(', ')}` : '',
+    companyProfile.caseStudies ? `Verified Case Studies / Proof:\n${companyProfile.caseStudies.slice(0, 1400)}` : '',
+    companyProfile.websiteData?.rawTextSummary && !companyProfile.websiteData.rawTextSummary.startsWith('Could not fetch')
+      ? `Website Context:\n${companyProfile.websiteData.rawTextSummary.slice(0, 900)}`
+      : '',
+    companyProfile.upworkData?.rawTextSummary && !companyProfile.upworkData.rawTextSummary.includes('registered at:')
+      ? `Upwork / Freelance Profile:\n${companyProfile.upworkData.rawTextSummary.slice(0, 800)}`
+      : '',
+    companyProfile.linkedinData?.rawTextSummary && !companyProfile.linkedinData.rawTextSummary.includes('registered at:')
+      ? `LinkedIn Positioning:\n${companyProfile.linkedinData.rawTextSummary.slice(0, 700)}`
+      : '',
+    companyProfile.calendarLink ? `Booking Link: ${companyProfile.calendarLink}` : '',
+    companyProfile.minBudget ? `Minimum Project Budget: $${companyProfile.minBudget}` : ''
+  ];
+  return parts.filter(Boolean).join('\n');
+}
+
+/**
+ * Executes a Gemini request via @google/genai with configured model + thinkingLevel (default: gemini-helium / medium).
+ */
+async function executeGeminiPrompt(apiKeyOverride, modelNameOverride, prompt, options = {}) {
   const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('Gemini API Key is not set. Please enter it in the Integrations Settings or .env file.');
+    throw new Error('Gemini API Key is not configured. Add it in Settings → Gemini AI Engine.');
   }
 
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const rawModel = modelNameOverride || process.env.GEMINI_MODEL || 'Gemini 3.8 Flash';
-  const targetModel = resolveGeminiModelName(rawModel);
+  const ai = new GoogleGenAI({ apiKey });
+  const targetModel = resolveGeminiModelName(modelNameOverride || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL);
+  const thinkingKey = resolveThinkingLevel(options.thinkingLevel || process.env.GEMINI_THINKING_LEVEL || DEFAULT_THINKING_LEVEL);
+  const candidateModels = options.disableFallback ? [targetModel] : getCandidateModelChain(targetModel);
+  const expectJson = options.json !== false;
 
-  const candidateModels = getCandidateModelChain(targetModel);
   let lastError = null;
 
   for (let i = 0; i < candidateModels.length; i++) {
     const candidateModel = candidateModels[i];
     try {
-      console.log(`[Gemini Engine] Invoking model: "${candidateModel}" (User configured: "${rawModel}")`);
-      const generativeModel = genAI.getGenerativeModel({ model: candidateModel });
+      const config = {
+        thinkingConfig: {
+          thinkingLevel: THINKING_LEVEL_MAP[thinkingKey]
+        },
+        maxOutputTokens: options.maxOutputTokens || 4096
+      };
+      if (expectJson) {
+        config.responseMimeType = 'application/json';
+      }
 
-      let result;
+      let response;
       try {
-        result = await generativeModel.generateContent(prompt);
+        response = await ai.models.generateContent({
+          model: candidateModel,
+          contents: prompt,
+          config
+        });
       } catch (firstErr) {
-        const is503HighDemand = firstErr.message && (
-          firstErr.message.includes('503') ||
-          firstErr.message.includes('high demand') ||
-          firstErr.message.includes('temporarily')
-        );
-        if (is503HighDemand) {
-          console.warn(`[Gemini Engine] Model "${candidateModel}" experienced high demand (503). Retrying in 1s...`);
-          await new Promise((r) => setTimeout(r, 1000));
-          result = await generativeModel.generateContent(prompt);
+        const msg = firstErr?.message || '';
+        // If a fallback model rejects thinkingLevel, retry once without thinkingConfig
+        if (/thinking/i.test(msg) && /invalid|unsupported|not supported|unknown/i.test(msg)) {
+          delete config.thinkingConfig;
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: prompt,
+            config
+          });
+        } else if (/503|high demand|temporarily|overloaded/i.test(msg)) {
+          await new Promise((r) => setTimeout(r, 900));
+          response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: prompt,
+            config
+          });
         } else {
           throw firstErr;
         }
       }
 
-      return result.response.text();
+      const text = response?.text;
+      if (!text) throw new Error(`Model "${candidateModel}" returned empty output.`);
+      return { text, modelUsed: candidateModel, thinkingLevel: thinkingKey };
     } catch (err) {
       lastError = err;
-      const isRecoverable = err.message && (
-        err.message.includes('404') ||
-        err.message.includes('400') ||
-        err.message.includes('503') ||
-        err.message.includes('429') ||
-        err.message.includes('high demand') ||
-        err.message.includes('temporarily') ||
-        err.message.includes('Resource has been exhausted') ||
-        err.message.includes('not found') ||
-        err.message.includes('not supported') ||
-        err.message.includes('unexpected model name format') ||
-        err.message.includes('is not a valid model') ||
-        err.message.includes('is not supported for generateContent')
-      );
-
+      const msg = err?.message || '';
+      const isAuthError = /api[_ ]?key|401|403|permission_denied|unauthenticated/i.test(msg);
+      if (isAuthError) {
+        throw new Error(`Gemini authentication failed: ${msg}`);
+      }
+      const isRecoverable = /404|503|429|high demand|temporarily|exhausted|not found|not supported|overloaded/i.test(msg);
       if (isRecoverable && i < candidateModels.length - 1) {
-        console.warn(`[Gemini Engine] Model "${candidateModel}" unavailable (${err.message.slice(0, 80)}). Falling back to "${candidateModels[i + 1]}"...`);
+        console.warn(`[Gemini] Model "${candidateModel}" unavailable (${msg.slice(0, 90)}). Falling back to "${candidateModels[i + 1]}".`);
         continue;
       }
       break;
     }
   }
 
-  if (lastError?.message?.includes('503') || lastError?.message?.includes('high demand')) {
-    throw new Error(`Google Gemini service is temporarily experiencing high demand for model "${rawModel}". Please try again in a few moments.`);
-  }
-
-  throw lastError;
+  throw lastError || new Error('Gemini request failed.');
 }
 
 /**
- * Evaluates lead fit, generates profile optimization tips, and crafts a 60-second video demo script
+ * Lightweight live health check for Settings → Test Connection.
  */
-export async function scoreAndAuditLead(lead, companyProfile, apiKey, modelName) {
+export async function testGeminiConnection(apiKey, modelName, thinkingLevel) {
+  const start = Date.now();
+  const res = await executeGeminiPrompt(
+    apiKey,
+    modelName,
+    'Respond with JSON: {"ok": true, "status": "ready"}',
+    { thinkingLevel, maxOutputTokens: 256, disableFallback: true }
+  );
+  const parsed = cleanAndParseJSON(res.text);
+  return {
+    ok: Boolean(parsed?.ok),
+    modelUsed: res.modelUsed,
+    thinkingLevel: res.thinkingLevel,
+    latencyMs: Date.now() - start
+  };
+}
+
+/**
+ * Evaluates lead fit against ground-truth agency profile, outputs actionable tips & 60s demo script.
+ */
+export async function scoreAndAuditLead(lead, companyProfile, apiKey, modelName, thinkingLevel) {
   const prompt = `
-You are a Principal AI & Tech Sales Solutions Architect. Evaluate this project/freelance lead against the company profile and criteria.
+You are a pragmatic technical sales lead at a software & AI agency evaluating whether this client project is worth bidding on.
 
-COMPANY PROFILE & GROUND-TRUTH DIGITAL ASSETS:
-- Name: ${companyProfile.name || companyProfile.companyName || 'Agency'}
-- Tagline: ${companyProfile.tagline || ''}
-- Value Proposition: ${companyProfile.valueProposition || ''}
-- Target Services: ${JSON.stringify(companyProfile.targetServices || [])}
-- Target Keywords: ${JSON.stringify(companyProfile.targetKeywords || [])}
-- Negative Keywords: ${JSON.stringify(companyProfile.negativeKeywords || [])}
-- Minimum Budget: $${companyProfile.minBudget || 0}
-${companyProfile.websiteData?.rawTextSummary ? `- Live Website Intelligence & Case Studies:\n${companyProfile.websiteData.rawTextSummary.slice(0, 1000)}` : ''}
-${companyProfile.upworkData?.rawTextSummary ? `- Live Upwork Profile (Headline, Overview, Skills):\n${companyProfile.upworkData.rawTextSummary.slice(0, 800)}` : ''}
-${companyProfile.linkedinData?.rawTextSummary ? `- Live LinkedIn Profile (Headline & About):\n${companyProfile.linkedinData.rawTextSummary.slice(0, 800)}` : ''}
+OUR VERIFIED AGENCY PROFILE (do NOT invent capabilities or metrics outside this):
+${buildCompanyContext(companyProfile)}
 
-JOB / PROJECT LEAD:
+CLIENT PROJECT:
 - Title: ${lead.title}
 - Platform: ${lead.platform}
+- Client: ${lead.clientInfo?.name || 'Unknown'} (${lead.clientInfo?.company || 'Unspecified'}, ${lead.clientInfo?.location || 'Remote'})
 - Skills: ${lead.skillsRequired?.join(', ') || 'N/A'}
-- Budget: $${lead.budget?.amount || 0} (${lead.budget?.type || 'unspecified'})
+- Budget: ${lead.budget?.amount ? `$${lead.budget.amount} (${lead.budget.type || 'unspecified'})` : 'Unspecified'}
 - Description:
-${lead.description}
+${(lead.description || '').slice(0, 3200)}
 
-YOUR TASKS:
-1. Calculate a matchScore (integer from 0 to 100) based on how well this project matches the company's real target services, skills, and budget. Penalize heavily if it is a full-time W-2 employee role rather than a project/contract/freelance engagement, or if it hits negative keywords.
-2. Provide a 2-sentence matchReasoning explaining the score.
-3. List 3 concrete, personalized profileOptimizationTips: compare their real ground-truth Upwork headline, LinkedIn about section, or website case studies against this exact project posting. Give precise recommendations on what words to highlight, how to adjust their headline, and which specific proof point to put first.
-4. Write a 60-second video demo script:
-   - hook: (0-10 sec) Compelling personal opening directly addressing their specific pain point.
-   - problemStatement: (10-25 sec) Articulate the exact technical difficulty they are facing.
-   - microSolution: (25-50 sec) Demonstrate the exact architecture, bot, code, or workflow that fixes it.
-   - callToAction: (50-60 sec) Simple zero-pressure invitation to discuss the implementation.
-   - fullScript: Full cohesive speaking script.
+RULES:
+1. Score matchScore (0-100). If this is a full-time W-2 employee role (company hiring an internal employee rather than paying a freelancer/agency for a project), score <= 30 and state why explicitly. If it is spam, tutoring, academic homework, or under minimum budget, score <= 35.
+2. matchReasoning: 2 direct sentences explaining fit, budget viability, and whether it's real agency/project work.
+3. profileOptimizationTips: 3 specific edits based ONLY on the client's actual spec (what phrase to lead with, which relevant proof point from our profile to highlight first, and which skill/deliverable to emphasize).
+4. demoScript: A natural, zero-hype 60-second Loom walkthrough tailored to THIS exact spec (hook, problemStatement, microSolution showing concrete architecture/feature, callToAction, fullScript).
 
-Output ONLY a valid JSON object matching this schema:
+Return ONLY valid JSON:
 {
   "matchScore": 85,
   "matchReasoning": "String",
@@ -210,322 +248,295 @@ Output ONLY a valid JSON object matching this schema:
 }
 `;
 
-  const responseText = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(responseText);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel });
+  return cleanAndParseJSON(text);
 }
 
 /**
- * Crafts a personalized, high-converting outreach pitch incorporating the demo video
+ * Drafts a crisp, human, high-converting pitch or marketplace proposal.
+ * Adapts structure to marketplace bids vs direct email and NEVER mentions a video unless demoVideoUrl exists.
  */
-export async function generatePitchDraft(lead, companyProfile, apiKey, modelName) {
+export async function generatePitchDraft(lead, companyProfile, apiKey, modelName, thinkingLevel) {
+  const hasVideo = Boolean(lead.demoVideoUrl && lead.demoVideoUrl.trim().startsWith('http'));
+  const isMarketplace = ['freelancer', 'upwork', 'peopleperhour', 'guru'].includes((lead.platform || '').toLowerCase());
+  const senderName = companyProfile.senderName || companyProfile.name || 'Team';
+  const clientName =
+    lead.clientInfo?.name && !/hiring lead|project client|client project scope|unknown/i.test(lead.clientInfo.name)
+      ? lead.clientInfo.name.split(' ')[0]
+      : '';
+
   const prompt = `
-You are a world-class elite B2B tech copywriter and sales strategist.
-Draft a concise, punchy, hyper-personalized pitch for this project lead.
+You are writing a real proposal/email on behalf of ${senderName} (${companyProfile.senderTitle || 'Technical Lead'} at ${companyProfile.name || 'our agency'}).
+Write like a senior engineer who actually read the brief — NOT like a marketer or AI.
 
-COMPANY INFO:
-- Sender Name: ${companyProfile.senderName || 'Lead Tech Lead'}
-- Sender Title: ${companyProfile.senderTitle || 'Solutions Architect'}
-- Company: ${companyProfile.name}
-- Value Proposition: ${companyProfile.valueProposition}
-- Portfolio Links: ${JSON.stringify(companyProfile.portfolioLinks || [])}
+OUR VERIFIED AGENCY PROFILE (never fabricate metrics, clients, or links not listed here):
+${buildCompanyContext(companyProfile)}
 
-LEAD DETAILS:
+PROJECT BRIEF:
+- Platform: ${lead.platform} (${isMarketplace ? 'Marketplace proposal / bid' : 'Direct email / message'})
 - Title: ${lead.title}
-- Platform: ${lead.platform}
-- Client Name: ${lead.clientInfo?.name || 'Hiring Manager'}
-- Client Company: ${lead.clientInfo?.company || ''}
+- Client first name: ${clientName || '(not provided — open naturally without "Dear Hiring Manager")'}
+- Budget: ${lead.budget?.amount ? `$${lead.budget.amount} (${lead.budget.type || 'unspecified'})` : 'Unspecified'}
 - Description:
-${lead.description}
-- Custom Recorded Demo Video URL: ${lead.demoVideoUrl || '[Demo Video Link]'}
+${(lead.description || '').slice(0, 2800)}
+${hasVideo ? `- Recorded Demo Video URL (REAL — include this exact URL): ${lead.demoVideoUrl}` : '- Recorded Demo Video: NONE. DO NOT mention any video, Loom, demo recording, or placeholder link.'}
 
-GUIDELINES:
-- Under 150 words. No corporate fluff, no generic pleasantries like "I hope this email finds you well".
-- Focus directly on their project outcome.
-- Mention that a custom 60-second video demonstration was prepared specifically for them, linking directly to ${lead.demoVideoUrl || 'the recorded demo'}.
-- Tone: Technical peer, confident, consultative.
+STRICT WRITING RULES:
+- BANNED phrases: "I hope this finds you well", "impressive velocity", "dedicated partner", "seamless", "leverage", "cutting-edge", "synergy", "excited to apply", "I came across your posting", "game-changer", "bulletproof", placeholders like "[Your Name]" or "[Link]".
+- Length: ${isMarketplace ? '110-150 words.' : '70-115 words.'}
+- First sentence MUST prove you read the brief by naming the exact technical deliverable or bottleneck.
+- Give a concrete 2-step approach (what you'd build/fix first and how you'd verify it).
+- Include at most ONE relevant verified proof point from our Case Studies above (if none fit directly, skip it — never invent one).
+${hasVideo ? `- Naturally link the real demo video (${lead.demoVideoUrl}) in one sentence.` : ''}
+- End with ONE sharp, low-friction technical clarifying question or quick scope check (plus ${companyProfile.calendarLink || 'no calendar link'} only if natural).
+- Sign off cleanly as "${senderName}".
 
-Output ONLY a valid JSON object:
+Return ONLY valid JSON:
 {
-  "subject": "Quick demo regarding [Specific Problem]",
-  "body": "Hi [Name],\\n\\n[Body text here with demo link]...\\n\\nBest,\\n${companyProfile.senderName}"
+  "subject": "Short, specific subject line (max 7 words, no hype)",
+  "body": "Plain text message with clean paragraph breaks"
 }
 `;
 
-  const responseText = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(responseText);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 1500 });
+  return cleanAndParseJSON(text);
 }
 
 /**
- * Generates dynamic follow-up sequence (Day 7, Day 21)
+ * Generates a crisp 3-touch follow-up sequence: Day 4, Day 10, Day 21.
+ * Never injects empty video placeholders.
  */
-export async function generateFollowUpSequence(lead, companyProfile, apiKey, modelName) {
+export async function generateFollowUpSequence(lead, companyProfile, apiKey, modelName, thinkingLevel) {
+  const hasVideo = Boolean(lead.demoVideoUrl && lead.demoVideoUrl.trim().startsWith('http'));
+  const senderName = companyProfile.senderName || companyProfile.name || 'Team';
+
   const prompt = `
-You are an elite B2B sales strategist. Generate a 2-touch follow-up sequence (Day 7 and Day 21) for this project lead.
+Write a short, respectful 3-touch follow-up sequence for a real project inquiry (NO fluff, NO guilt-tripping, NO fake urgency).
 
-COMPANY: ${companyProfile.name || 'Agency'} (Sender: ${companyProfile.senderName || 'Solutions Architect'})
-LEAD: ${lead.title} (${lead.clientInfo?.company || lead.clientInfo?.name || 'Client'})
-DEMO URL: ${lead.demoVideoUrl || ''}
+SENDER: ${senderName} at ${companyProfile.name || 'Agency'}
+PROJECT: ${lead.title} (${lead.platform})
+CLIENT: ${lead.clientInfo?.name || 'Client'}
+CONTEXT: ${(lead.description || '').slice(0, 800)}
+${hasVideo ? `DEMO URL (optional to reference once): ${lead.demoVideoUrl}` : 'NO demo video attached — do NOT mention any video.'}
 
-Output ONLY a valid JSON object:
+TOUCHES:
+- day_4: 35-55 words. Add one tiny useful technical idea or risk to watch for on their project.
+- day_10: 35-50 words. Short check-in asking if scope or timeline shifted; offer a quick written milestone breakdown.
+- day_21: 25-40 words. Polite close-the-loop note ("leaving this open if you revisit later").
+
+Return ONLY valid JSON:
 {
-  "day_7": {
-    "subject": "Quick follow-up re: ${lead.title}",
-    "body": "Short helpful 60-word follow-up..."
-  },
-  "day_21": {
-    "subject": "Checking in on ${lead.title}",
-    "body": "Short value-driven 60-word follow-up..."
-  }
+  "day_4": { "subject": "Re: ...", "body": "..." },
+  "day_10": { "subject": "Re: ...", "body": "..." },
+  "day_21": { "subject": "Re: ...", "body": "..." }
 }
 `;
-  const responseText = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(responseText);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 1500 });
+  return cleanAndParseJSON(text);
 }
 
 /**
- * Parses raw messy job posting text pasted by user into structured lead data
+ * Parses raw pasted job/email text into a structured client project lead.
  */
-export async function parseRawJobText(rawText, apiKey, modelName) {
+export async function parseRawJobText(rawText, apiKey, modelName, thinkingLevel) {
   const prompt = `
-Extract structured job/lead data from this raw job description or email text.
+Extract structured freelance/agency project data from this raw posting or forwarded email alert.
 
 RAW TEXT:
-${rawText}
+${rawText.slice(0, 5000)}
 
-Output ONLY a valid JSON object with these keys:
+Return ONLY valid JSON:
 {
-  "title": "Clean concise job title",
-  "clientName": "Extracted name or 'Hiring Lead'",
-  "company": "Company name if mentioned or empty string",
-  "email": "Email address if present or empty string",
-  "platform": "upwork, linkedin, indeed, freelancer, or manual",
+  "title": "Clean concise project title",
+  "clientName": "Extracted name or ''",
+  "company": "Company name if mentioned or ''",
+  "email": "Email address if present or ''",
+  "platform": "upwork, freelancer, peopleperhour, guru, contra, linkedin, ycombinator, or manual",
+  "sourceUrl": "Original project URL if present or ''",
   "budgetAmount": 0,
   "budgetType": "fixed, hourly, or unspecified",
   "skills": ["Skill 1", "Skill 2"],
-  "cleanDescription": "Cleaned readable summary of the requirements"
+  "cleanDescription": "Clean summary of scope and deliverables"
 }
 `;
 
-  const responseText = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(responseText);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 1200 });
+  return cleanAndParseJSON(text);
 }
 
 /**
- * Evaluates a batch of raw candidate leads in a SINGLE LLM prompt.
- * Highly cost-efficient, lightning fast, and strictly filters out full-time jobs and irrelevant roles.
+ * Evaluates a batch of raw candidate projects in a single call.
+ * Strictly distinguishes real paying agency/freelance clients from full-time employee jobs.
  */
-export async function batchEvaluateLeads(candidates, companyProfile, apiKey, modelName) {
+export async function batchEvaluateLeads(candidates, companyProfile, apiKey, modelName, thinkingLevel) {
   if (!candidates || candidates.length === 0) return [];
 
   const prompt = `
-You are an expert Chief Revenue Officer and Technical Lead Auditor evaluating project & contract opportunities for a software engineering & AI agency.
+You are a strict qualification gatekeeper for a software & AI agency that ONLY wants **paying freelance/agency client projects** — NOT full-time employee jobs.
 
-### COMPANY OFFERINGS & SPECIALTIES:
-- Agency Name: ${companyProfile.name || 'Tech Solutions'}
-- Core Services:
-${(companyProfile.targetServices || []).map((s) => `  * ${s}`).join('\n')}
-- Core Technical Strengths:
-${(companyProfile.coreStrengths || []).map((s) => `  * ${s}`).join('\n')}
-- Target Tech Stack / Keywords: ${(companyProfile.targetKeywords || []).join(', ')}
-- Value Proposition: ${companyProfile.valueProposition || 'Custom AI agents, workflow automation, and MERN apps'}
+OUR AGENCY PROFILE:
+${buildCompanyContext(companyProfile)}
 
-### STRICT DISQUALIFICATION RULES (DISCARD IMMEDIATELY):
-1. FULL-TIME EMPLOYEE ROLES (CRITICAL): Strictly reject any permanent full-time salaried employee position (W-2, internal staff engineer, annual salary with health/401k benefits, or roles stating "no agencies / no C2C"). Companies hiring a permanent employee will NOT entertain an external agency/freelance partner. ONLY approve project-based, freelance, contract, fractional, MVP build, consulting, or B2B agency opportunities!
-2. Foreign-Language Specific: Any role requiring non-English languages (e.g., Spanish speaking, German speaking, French speaking, Portuguese speaking).
-3. Non-Technical / Sales / Recruiting: Pure sales (SDR/BDR/Account Executive), recruiters, HR coordinators, telemarketing, data entry, virtual assistants, customer support agents with NO coding.
-4. Incompatible terms: Unpaid, volunteer, commission-only with 0 base.
-5. Non-Software: Hardware, physical engineering, manufacturing, automotive mechanics, medical billing.
-${(companyProfile.disqualifiers || []).map((d) => `6. Disqualifier: ${d}`).join('\n')}
+DISQUALIFY IMMEDIATELY (do NOT include in output):
+1. Full-time permanent salaried employee positions (W-2, internal staff hire, benefits/401k, "no agencies", "no C2C", equity-only).
+2. Recruiting/staffing agency middlemen reselling candidates.
+3. Non-engineering gigs (tutoring, homework, content writing, translation, data entry, pure sales/BDR, accounting/tax, logo-only design, crypto shilling, unlabeled QA clickwork).
+4. Low-budget micro-gigs below $${companyProfile.minBudget || 250} fixed (or under $20/hr) where real specs are missing.
 
-### CANDIDATE PROJECTS / JOBS TO EVALUATE:
+APPROVE ONLY:
+- Clear client projects seeking an external developer, freelancer, contractor, or agency to build/fix/automate software, AI agents, workflows, APIs, web/mobile apps, SaaS MVPs, integrations, or cloud/DevOps.
+
+CANDIDATES:
 ${candidates
   .map(
     (c, i) => `
-[JOB ID ${i}]
-Title: ${c.title}
+[ID ${i}]
 Platform: ${c.platform}
-Budget: ${c.budget?.amount ? `${c.budget.amount} ${c.budget.currency}` : 'Unspecified'}
+Title: ${c.title}
+Client: ${c.clientInfo?.name || ''} | ${c.clientInfo?.company || ''}
+Budget: ${c.budget?.amount ? `$${c.budget.amount} (${c.budget.type || 'unspecified'})` : 'Unspecified'}
 Skills: ${(c.skillsRequired || []).join(', ')}
-Summary: ${(c.description || '').substring(0, 300)}...
+Summary: ${(c.description || '').slice(0, 380)}
 `
   )
   .join('\n---\n')}
 
-### TASK:
-1. Review each candidate against our company's actual technical services (AI agents, automations, React/Node/MERN, Python, Full-Stack, Cloud/AWS, DevOps).
-2. Approve genuine software, AI, web/mobile app, automation, prototype, consulting, contract, and freelance engagements across ALL platforms (freelancer, ycombinator, linkedin, remoteok). Note that LinkedIn (f_JT=C,T), Y Combinator / Hacker News (Contract / SEEKING FREELANCER), and Remotive (Contract) leads are already pre-filtered for Contract/Project status—approve them if the technical work fits a software/AI engineering team!
-3. Select up to a maximum of 20 TOP approved project/freelance/contract leads across the multiple platforms.
-4. Return a valid JSON array of objects for the approved candidates ONLY.
-
-Schema:
+Return ONLY a valid JSON array of approved items (max 20), sorted best-fit first:
 [
   {
     "id": 0,
-    "approved": true,
     "matchScore": 88,
-    "matchReasoning": "1 concise sentence explaining why this project/contract is a high-fit engagement for our AI/full-stack team.",
-    "extractedTechStack": ["React", "Node.js", "AWS"],
-    "demoAngle": "Brief 1-sentence recommended angle for outreach"
+    "matchReasoning": "1 crisp sentence stating why this is a real paying client project fit for our agency.",
+    "extractedTechStack": ["React", "Node.js"],
+    "demoAngle": "1 concrete sentence on what small deliverable or angle to pitch first."
   }
 ]
-
-Return ONLY the raw JSON array.
 `;
 
-  try {
-    const rawOutput = await executeGeminiPrompt(apiKey, modelName, prompt);
-    const parsed = cleanAndParseJSON(rawOutput);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('[Gemini Batch Evaluation Error]:', err.message);
-    return [];
-  }
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 4096 });
+  const parsed = cleanAndParseJSON(text);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 /**
- * Automatically parses raw agency website text, pitch deck copy, or company bio
- * into structured Company Profile, Value Proposition, and ICP Targeting fields.
+ * Extracts structured Company Profile & ICP targeting from pasted agency bio/website copy.
  */
-export async function extractCompanyProfileFromText(rawText, apiKey, modelName) {
+export async function extractCompanyProfileFromText(rawText, apiKey, modelName, thinkingLevel) {
   const prompt = `
-You are an expert Chief Revenue Officer and Sales Operations Consultant.
-Analyze the provided company description, agency website text, or pitch deck summary, and extract a complete, structured company profile and sales targeting configuration.
+Extract a structured agency profile and client-project targeting config from the text below. Only use facts stated in the text; leave missing fields empty instead of inventing numbers.
 
-RAW COMPANY/AGENCY TEXT:
-${rawText}
+RAW TEXT:
+${rawText.slice(0, 6000)}
 
-OUTPUT FORMAT:
-Return ONLY a valid JSON object with the following fields:
+Return ONLY valid JSON:
 {
   "name": "Company/Agency Name",
-  "tagline": "A crisp 1-sentence tagline",
-  "website": "Extracted website URL or empty string",
-  "services": ["Service 1", "Service 2", "Service 3"],
-  "strengths": ["Key Technical Strength 1", "Strength 2", "Strength 3"],
-  "valueProposition": "A powerful 1-2 sentence core value proposition explaining the business impact and transformation delivered",
-  "caseStudies": "Extracted past client successes, metrics, or notable achievements (formatted as bullet points)",
-  "targetKeywords": ["Keyword 1", "Keyword 2", "Keyword 3", "Tech 4"],
-  "negativeKeywords": ["telemarketer", "data entry", "unpaid", "commission only"],
-  "disqualifiers": [
-    "Full-time salaried employee roles (W-2 only)",
-    "Non-technical or administrative listings",
-    "Unpaid or 100% equity-only roles with no budget",
-    "Roles requiring non-English primary languages"
-  ],
-  "targetIndustries": ["SaaS", "FinTech", "HealthTech", "E-Commerce"],
-  "targetRoles": ["CTO", "VP of Engineering", "Head of Product", "Founder / CEO"]
+  "tagline": "Crisp 1-sentence tagline",
+  "website": "URL or ''",
+  "services": ["Service 1", "Service 2"],
+  "strengths": ["Strength 1", "Strength 2"],
+  "valueProposition": "1-2 clear sentences describing client outcomes",
+  "caseStudies": "Bullet list of verified proof points from text (or '')",
+  "targetKeywords": ["Keyword 1", "Keyword 2"],
+  "negativeKeywords": ["unpaid", "full-time employee", "w-2 only", "no agencies", "data entry"],
+  "disqualifiers": ["Full-time salaried employee roles (W-2 only)", "Staffing/recruiting middlemen", "Unpaid or equity-only gigs"],
+  "targetIndustries": ["B2B SaaS"],
+  "targetRoles": ["Founder", "CTO"]
 }
 `;
 
-  const responseText = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(responseText);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 2048 });
+  return cleanAndParseJSON(text);
 }
 
 /**
- * Generates hyper-personalized LinkedIn/Social outreach messages for a batch of discovered Founders & Decision Makers
+ * Generates concise, grounded LinkedIn/Social outreach messages for real verified Founders.
  */
-export async function batchGenerateFounderOutreach(founders, companyProfile, apiKey, modelName) {
+export async function batchGenerateFounderOutreach(founders, companyProfile, apiKey, modelName, thinkingLevel) {
   if (!founders || founders.length === 0) return [];
 
-  const senderName = companyProfile.senderName || 'Founder';
-  const companyName = companyProfile.name || companyProfile.companyName || 'QuminAI';
+  const senderName = companyProfile.senderName || companyProfile.name || 'Founder';
 
   const prompt = `
-You are an elite B2B Founder-to-Founder Growth Strategist.
-We are reaching out directly to startup Founders, CEOs, CTOs, and Technical Decision Makers on LinkedIn and social platforms to offer project/engineering/AI partnership.
+Draft direct, human founder-to-founder outreach messages offering scoped engineering/AI project help (NO hype, NO spam clichés).
 
-### OUR AGENCY / COMPANY PROFILE:
-- Name: ${companyName}
-- Sender: ${senderName} (${companyProfile.senderTitle || 'Solutions Architect'})
-- Value Proposition: ${companyProfile.valueProposition || 'We build production AI agents, workflow automations, and scalable full-stack web products rapidly.'}
-- Core Services: ${(companyProfile.targetServices || []).join(', ')}
-- Tech Stack: ${(companyProfile.targetKeywords || []).join(', ')}
+OUR AGENCY PROFILE (never fabricate metrics):
+${buildCompanyContext(companyProfile)}
 
-### DISCOVERED FOUNDERS & DECISION MAKERS:
+FOUNDERS:
 ${founders
   .map(
     (f, i) => `
-[FOUNDER ID ${i}]
+[ID ${i}]
 Name: ${f.name}
 Role: ${f.role}
 Company: ${f.company}
-Platform: ${f.platform}
-Signal / Context: ${f.signal || ''}
-Bio / Summary: ${(f.bio || '').substring(0, 280)}
+Signal: ${f.signal || ''}
+Bio: ${(f.bio || '').slice(0, 300)}
 `
   )
   .join('\n---\n')}
 
-### TASK:
-For each founder, calculate a matchScore (65-99) and write:
-1. "matchReasoning": 1 crisp sentence on why their startup/company is a strong fit for our engineering/AI services.
-2. "outreachMessage": A natural, high-converting LinkedIn DM (under 95 words). Peer-to-peer founder tone, zero corporate fluff, referencing their company/context and offering a concrete low-friction way to help accelerate their roadmap or AI/product build. Sign off with "${senderName}".
-3. "connectionNote": A short LinkedIn Connection Request Note (strictly under 260 characters) in case LinkedIn requires a connection note first.
-4. "emailSubject": A crisp email subject line in case we also email them.
+RULES:
+- BANNED: "impressive velocity", "dedicated project engineering partner", "hope this finds you well", "synergy", "leverage", "game-changer", fake compliments.
+- outreachMessage: 50-80 words, plain peer tone. Reference something concrete they actually build from Signal/Bio, mention one relevant thing we build on a scoped sprint basis, end with one easy yes/no question. Sign off as "${senderName}".
+- connectionNote: Strictly under 240 characters.
+- emailSubject: 3-6 words, lowercase/natural style.
 
-Return ONLY a valid JSON array matching this schema:
+Return ONLY a valid JSON array:
 [
   {
     "id": 0,
-    "matchScore": 92,
-    "matchReasoning": "String",
-    "outreachMessage": "Hi [First Name], ...",
-    "connectionNote": "Hi [First Name], ...",
-    "emailSubject": "Quick idea for [Company]"
+    "matchScore": 88,
+    "matchReasoning": "1 sentence on why this startup could plausibly outsource an AI/engineering sprint.",
+    "outreachMessage": "Hi FirstName, ...",
+    "connectionNote": "Hi FirstName, ...",
+    "emailSubject": "short subject"
   }
 ]
 `;
 
-  try {
-    const rawOutput = await executeGeminiPrompt(apiKey, modelName, prompt);
-    const parsed = cleanAndParseJSON(rawOutput);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('[Gemini Founder Outreach Batch Error]:', err.message);
-    return [];
-  }
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 4096 });
+  const parsed = cleanAndParseJSON(text);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 /**
- * Generates or regenerates a personalized LinkedIn/Social outreach message for a single Founder
+ * Regenerates a single Founder's outreach message with optional custom angle.
  */
-export async function generateSingleFounderOutreach(founder, companyProfile, customAngle = '', apiKey, modelName) {
-  const senderName = companyProfile.senderName || 'Founder';
-  const companyName = companyProfile.name || companyProfile.companyName || 'QuminAI';
+export async function generateSingleFounderOutreach(founder, companyProfile, customAngle = '', apiKey, modelName, thinkingLevel) {
+  const senderName = companyProfile.senderName || companyProfile.name || 'Founder';
 
   const prompt = `
-You are an elite B2B Founder-to-Founder Growth Strategist.
-Write a hyper-personalized LinkedIn outreach message and connection note for this Founder / Decision Maker.
+Write a direct, zero-fluff founder-to-founder outreach message for this specific person.
 
-OUR COMPANY:
-- Name: ${companyName}
-- Sender: ${senderName} (${companyProfile.senderTitle || 'Solutions Architect'})
-- Value Proposition: ${companyProfile.valueProposition || 'Custom AI agents, workflow automations, and full-stack product engineering.'}
-- Services: ${(companyProfile.targetServices || []).join(', ')}
+OUR AGENCY PROFILE (never invent stats):
+${buildCompanyContext(companyProfile)}
 
 TARGET FOUNDER:
 - Name: ${founder.name}
 - Role: ${founder.role}
 - Company: ${founder.company}
-- Signal / Trigger: ${founder.signal || ''}
-- Bio / Details: ${founder.bio || ''}
-${customAngle ? `- Custom Angle / Instruction: ${customAngle}` : ''}
+- Signal: ${founder.signal || ''}
+- Bio: ${founder.bio || ''}
+${customAngle ? `- Angle requested: ${customAngle}` : ''}
 
-GUIDELINES:
-- "outreachMessage": Under 95 words. Conversational, peer-to-peer, specific to ${founder.company || 'their work'}. No "I hope this finds you well". Offer concrete project/engineering/AI velocity. Sign off as ${senderName}.
-- "connectionNote": Strictly under 260 characters for LinkedIn's "Add a note" limit.
-- "emailSubject": Short, curiosity-driven subject line.
+RULES:
+- BANNED: "impressive velocity", "dedicated partner", "hope this finds you well", "synergy", "leverage".
+- outreachMessage: 50-80 words, peer tone, references their real product/signal, offers one concrete scoped build/sprint idea, ends with one low-friction question. Sign off as "${senderName}".
+- connectionNote: Strictly under 240 characters.
+- emailSubject: 3-6 words.
 
-Return ONLY a valid JSON object:
+Return ONLY valid JSON:
 {
-  "matchScore": 92,
-  "matchReasoning": "1 sentence fit summary",
+  "matchScore": 88,
+  "matchReasoning": "1 crisp sentence",
   "outreachMessage": "Hi ...",
   "connectionNote": "Hi ...",
-  "emailSubject": "Quick question re: ${founder.company || 'your roadmap'}"
+  "emailSubject": "short subject"
 }
 `;
 
-  const rawOutput = await executeGeminiPrompt(apiKey, modelName, prompt);
-  return cleanAndParseJSON(rawOutput);
+  const { text } = await executeGeminiPrompt(apiKey, modelName, prompt, { thinkingLevel, maxOutputTokens: 1200 });
+  return cleanAndParseJSON(text);
 }

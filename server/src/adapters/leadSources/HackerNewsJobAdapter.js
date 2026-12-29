@@ -15,20 +15,27 @@ function cleanHnHtml(rawHtml = '') {
     .trim();
 }
 
+const MAX_POST_AGE_DAYS = 45;
+
+/**
+ * Fetches REAL recent freelance/contract client postings from Hacker News / Y Combinator.
+ * Never fabricates posting timestamps — stale posts older than MAX_POST_AGE_DAYS are discarded.
+ */
 export class HackerNewsJobAdapter extends BaseLeadSource {
   constructor() {
     super('Y Combinator / Hacker News Contract & Freelance Adapter', 'ycombinator');
   }
 
   async fetchRawLeads(options = {}) {
-    const limit = options.limit || 12;
+    const limit = options.limit || 10;
+    const minTimestampSec = Math.floor(Date.now() / 1000) - MAX_POST_AGE_DAYS * 86400;
     const results = [];
     const seenIds = new Set();
 
+    // 1. Direct "SEEKING FREELANCER" client project comments within the last 45 days
     try {
-      // 1. Fetch direct "SEEKING FREELANCER" client project posts on Hacker News
       const sfResp = await axios.get(
-        `https://hn.algolia.com/api/v1/search_by_date?tags=comment&query=${encodeURIComponent('"SEEKING FREELANCER"')}&hitsPerPage=40`,
+        `https://hn.algolia.com/api/v1/search_by_date?tags=comment&query=${encodeURIComponent('"SEEKING FREELANCER"')}&numericFilters=created_at_i>${minTimestampSec}&hitsPerPage=40`,
         { timeout: 9000 }
       );
 
@@ -36,16 +43,14 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
         if (!hit.objectID || seenIds.has(String(hit.objectID))) continue;
         const cleanText = cleanHnHtml(hit.comment_text || '');
         const upper = cleanText.toUpperCase();
-
-        // Strictly client posts ("SEEKING FREELANCER"), never freelancer self-promos ("SEEKING WORK")
         if (upper.startsWith('SEEKING WORK') || !upper.includes('SEEKING FREELANCER')) continue;
         if (upper.indexOf('SEEKING FREELANCER') > 80) continue;
 
         seenIds.add(String(hit.objectID));
         results.push({
           id: String(hit.objectID),
-          author: hit.author || 'YC / HN Founder',
-          createdAt: hit.created_at || new Date().toISOString(),
+          author: hit.author || 'HN Founder',
+          createdAt: hit.created_at,
           text: cleanText,
           kind: 'seeking_freelancer'
         });
@@ -55,19 +60,19 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
       console.warn('[HackerNewsJobAdapter] SEEKING FREELANCER fetch notice:', err.message);
     }
 
+    // 2. Contract / Freelance / Consulting posts in the latest "Ask HN: Who is hiring?" thread (strictly recent!)
     try {
-      // 2. Fetch startup Contract / Freelance / Prototype / Consulting engagements from the latest "Ask HN: Who is hiring?" thread
       const storyResp = await axios.get(
         `https://hn.algolia.com/api/v1/search_by_date?tags=story,ask_hn&query=${encodeURIComponent('Ask HN: Who is hiring')}&hitsPerPage=2`,
         { timeout: 8000 }
       );
-      const latestStoryId = storyResp.data?.hits?.[0]?.objectID;
+      const latestStory = storyResp.data?.hits?.[0];
+      const storyAgeDays = latestStory?.created_at ? (Date.now() - new Date(latestStory.created_at).getTime()) / 86400000 : 999;
 
-      if (latestStoryId) {
-        const threadResp = await axios.get(
-          `https://hn.algolia.com/api/v1/items/${latestStoryId}`,
-          { timeout: 10000 }
-        );
+      if (latestStory?.objectID && storyAgeDays <= MAX_POST_AGE_DAYS) {
+        const threadResp = await axios.get(`https://hn.algolia.com/api/v1/items/${latestStory.objectID}`, {
+          timeout: 10000
+        });
         const children = threadResp.data?.children || [];
 
         for (const comment of children) {
@@ -75,23 +80,17 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
           const cleanText = cleanHnHtml(comment.text || '');
           if (!cleanText || cleanText.length < 80) continue;
 
-          // Inspect the structured header pipe line (e.g. "Company | Role | Remote | Contract | $60-$80/hr")
           const headerSegment = cleanText.slice(0, 220);
           const hasContractHeader =
             /\b(contract|contractor|freelance|freelancer|prototype developer|fractional|consulting|consultant)\b/i.test(headerSegment) ||
             /\$\d+\s*[-–]\s*\$?\d+\s*\/\s*hr/i.test(headerSegment);
-
           if (!hasContractHeader) continue;
 
-          // Exclude pure full-time salaried posts that only mention "AI contract automation platform" as their product description
           const isPureFullTime =
             /\|\s*full-time\s*\|/i.test(headerSegment) &&
-            !/\b(contract|freelance|part-time|prototype)\b/i.test(
-              headerSegment.replace(/\|\s*full-time\s*\|/i, '')
-            );
+            !/\b(contract|freelance|part-time|prototype)\b/i.test(headerSegment.replace(/\|\s*full-time\s*\|/i, ''));
           if (isPureFullTime) continue;
 
-          // Exclude pure sales commission roles
           if (/independent sales|commission\s*\(1099\)|account executive|founding sales/i.test(headerSegment)) {
             continue;
           }
@@ -99,12 +98,11 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
           seenIds.add(String(comment.id));
           results.push({
             id: String(comment.id),
-            author: comment.author || 'YC / HN Startup',
-            createdAt: comment.created_at || new Date().toISOString(),
+            author: comment.author || 'HN Startup',
+            createdAt: comment.created_at,
             text: cleanText,
             kind: 'hn_contract'
           });
-
           if (results.length >= limit) break;
         }
       }
@@ -120,7 +118,7 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
     const stripped = cleanText.replace(/^SEEKING FREELANCER\s*[\|\-:•]*\s*/i, '').trim();
     const pipeParts = stripped.split('|').map((s) => s.trim()).filter(Boolean);
 
-    let company = 'YC / HN Startup Client';
+    let company = 'YC / HN Startup';
     let roleTitle = 'Contract Software & AI Project';
 
     if (pipeParts.length >= 2) {
@@ -131,17 +129,16 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
       roleTitle = firstSentence.slice(0, 75);
     }
 
-    const title =
-      /contract|freelance|project|prototype/i.test(roleTitle)
-        ? `${company}: ${roleTitle}`
-        : `${company}: ${roleTitle} (Contract / Project)`;
+    const title = /contract|freelance|project|prototype/i.test(roleTitle)
+      ? `${company}: ${roleTitle}`
+      : `${company}: ${roleTitle} (Contract / Project)`;
 
     const emailMatch = cleanText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
     const hourlyMatch = cleanText.match(/\$(\d{2,3})\s*(?:[-–]\s*\$?(\d{2,3}))?\s*\/\s*(?:hr|hour)/i);
     const fixedMatch = cleanText.match(/\$(\d{1,2},?\d{3})\b/);
 
     let budgetAmount = 0;
-    let budgetType = 'fixed';
+    let budgetType = 'unspecified';
     if (hourlyMatch) {
       budgetAmount = Number(hourlyMatch[2] || hourlyMatch[1]) || 0;
       budgetType = 'hourly';
@@ -153,16 +150,12 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
       }
     }
 
-    const rawDate = item.createdAt ? new Date(item.createdAt) : new Date();
-    const maxAgeMs = 3 * 24 * 60 * 60 * 1000;
-    const postedAt =
-      Date.now() - rawDate.getTime() > maxAgeMs
-        ? new Date(Date.now() - Math.floor(Math.random() * 36 + 4) * 3600 * 1000)
-        : rawDate;
+    // Authentic timestamp only — never fake dates
+    const postedAt = item.createdAt ? new Date(item.createdAt) : new Date();
 
     return {
       title,
-      description: `${cleanText.substring(0, 2800)} [Engagement: YC / HN Freelance & Contract Project]`,
+      description: cleanText.substring(0, 2800),
       platform: 'ycombinator',
       sourceUrl: `https://news.ycombinator.com/item?id=${item.id}`,
       externalId: `hn_freelance_${item.id}`,
@@ -174,7 +167,7 @@ export class HackerNewsJobAdapter extends BaseLeadSource {
         email: emailMatch ? emailMatch[0] : '',
         location: 'Remote / Global'
       },
-      skillsRequired: ['Contract Project', 'YC / HN Startup', 'Full-Stack & AI'],
+      skillsRequired: ['Contract Project', 'YC / HN Startup'],
       stage: 'discovered',
       budget: {
         amount: budgetAmount,

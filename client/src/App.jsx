@@ -16,11 +16,13 @@ import { Search, Filter, RefreshCw, AlertCircle, X } from 'lucide-react';
 const PLATFORM_FILTER_OPTIONS = [
   { value: 'all', label: 'All Platforms' },
   { value: 'freelancer', label: 'Freelancer Projects' },
-  { value: 'upwork', label: 'Upwork Projects' },
+  { value: 'peopleperhour', label: 'PeoplePerHour' },
   { value: 'ycombinator', label: 'YC / HN Freelance' },
-  { value: 'linkedin', label: 'LinkedIn Contract' },
+  { value: 'upwork', label: 'Upwork (Alert/URL)' },
+  { value: 'remotive', label: 'Remotive Contract' },
   { value: 'remoteok', label: 'RemoteOK Contract' },
-  { value: 'apollo', label: 'Apollo' },
+  { value: 'apollo', label: 'Apollo Founders' },
+  { value: 'webhook', label: 'Webhook / Alert' },
   { value: 'manual', label: 'Manual / URL' }
 ];
 
@@ -53,7 +55,9 @@ export default function App() {
   const [minMatchFilter, setMinMatchFilter] = useState('0');
 
   // Modals
+  // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [emailProvider, setEmailProvider] = useState('manual');
 
   // Actions loading
   const [isScanning, setIsScanning] = useState(false);
@@ -97,6 +101,12 @@ export default function App() {
     if (isAuthenticated) {
       window.__refreshLeads = fetchLeads;
       fetchLeads();
+      axios
+        .get('/api/integrations')
+        .then((res) => {
+          if (res.data?.emailProvider) setEmailProvider(res.data.emailProvider);
+        })
+        .catch(() => {});
     }
   }, [isAuthenticated, company?._id, platformFilter, searchQuery, sortMode, minMatchFilter]);
 
@@ -385,6 +395,7 @@ export default function App() {
         <LeadModal
           lead={selectedLead}
           company={company}
+          emailProvider={emailProvider}
           onClose={() => setSelectedLead(null)}
           onUpdateStage={handleUpdateStage}
           onRunAudit={handleRunAudit}
