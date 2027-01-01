@@ -1,0 +1,1111 @@
+import express, { type Request, type Response, type NextFunction } from 'express';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import { ALL_SCOPES, type ToolScope } from '@ssoc/contracts';
+import { DomainError, formatDateInZone, sumMoneyByCurrency } from '@ssoc/domain';
+import {
+  newId,
+  type SsocServices,
+  type WebSessionPrincipal,
+  type Principal
+} from '@ssoc/services';
+import { handleMcpHttpRequest } from '@ssoc/mcp';
+
+const SESSION_COOKIE = 'ssoc_session';
+const CSRF_HEADER = 'x-csrf-token';
+
+function sendError(res: Response, err: unknown) {
+  const traceId = newId('tr');
+  if (err instanceof DomainError) {
+    res.status(err.httpStatus).json(err.toEnvelope(traceId));
+    return;
+  }
+  const message = err instanceof Error ? err.message : 'Internal server error';
+  res.status(500).json({
+    code: 'INTERNAL',
+    message,
+    retryable: false,
+    traceId
+  });
+}
+
+function asyncRoute(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch((err) => sendError(res, err));
+  };
+}
+
+function extractSessionToken(req: Request): string {
+  const cookie = req.cookies?.[SESSION_COOKIE];
+  if (typeof cookie === 'string' && cookie) return cookie;
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith('Session ')) return auth.slice(8).trim();
+  return '';
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function createApp(services: SsocServices, options?: { allowedOrigins?: string[] }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  const allowedOrigins = new Set(
+    options?.allowedOrigins ?? [
+      services.config.baseUrl,
+      'http://127.0.0.1:5173',
+      'http://localhost:5173',
+      'http://127.0.0.1:4100',
+      'http://localhost:4100'
+    ]
+  );
+
+  const isAllowedOrigin = (origin: string | undefined, req: Request): boolean => {
+    if (!origin) return true;
+    if (allowedOrigins.has(origin) || origin === services.config.baseUrl) return true;
+    // Allow exact same-origin requests behind reverse proxies (e.g. Vercel custom domain / preview URL)
+    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    if (host) {
+      try {
+        const o = new URL(origin);
+        if (o.host === String(host).split(',')[0].trim()) return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
+  app.use((req, res, next) => {
+    cors({
+      origin: (origin, cb) => cb(null, isAllowedOrigin(origin, req)),
+      credentials: true
+    })(req, res, next);
+  });
+  app.use(cookieParser());
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+  const requireSession = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = extractSessionToken(req);
+      const principal = await services.auth.authenticateSession(token);
+      (req as Request & { webPrincipal: WebSessionPrincipal }).webPrincipal = principal;
+      next();
+    } catch (err) {
+      sendError(res, err);
+    }
+  };
+
+  const requireCsrf = (req: Request, res: Response, next: NextFunction) => {
+    const p = (req as Request & { webPrincipal: WebSessionPrincipal }).webPrincipal;
+    const header = req.headers[CSRF_HEADER];
+    if (typeof header !== 'string' || header !== p.csrfToken) {
+      sendError(res, new DomainError('FORBIDDEN', 'Invalid or missing CSRF token'));
+      return;
+    }
+    const origin = req.headers.origin;
+    if (origin && !isAllowedOrigin(origin, req)) {
+      sendError(res, new DomainError('FORBIDDEN', 'Origin mismatch'));
+      return;
+    }
+    next();
+  };
+
+  const getWebPrincipal = (req: Request): WebSessionPrincipal =>
+    (req as Request & { webPrincipal: WebSessionPrincipal }).webPrincipal;
+
+  const toMcpStylePrincipal = (p: WebSessionPrincipal): Principal => {
+    if (!p.activeOrgId || !p.memberId || !p.role || !p.zone) {
+      throw new DomainError('FORBIDDEN', 'Select an active workspace first');
+    }
+    return {
+      personId: p.personId,
+      email: p.email,
+      name: p.name,
+      orgId: p.activeOrgId,
+      memberId: p.memberId,
+      role: p.role,
+      zone: p.zone,
+      scopes: [...ALL_SCOPES],
+      source: 'web',
+      dispatchEnabled: true
+    };
+  };
+
+  // --- Health ---
+  app.get('/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      product: 'SSOC v2',
+      version: '2.0.0',
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  // --- OAuth 2.1 Discovery Metadata ---
+  app.get('/.well-known/oauth-protected-resource', (_req, res) => {
+    res.json(services.oauth.getProtectedResourceMetadata());
+  });
+  app.get('/.well-known/oauth-protected-resource/mcp', (_req, res) => {
+    res.json(services.oauth.getProtectedResourceMetadata());
+  });
+  app.get('/.well-known/oauth-authorization-server', (_req, res) => {
+    res.json(services.oauth.getAuthorizationServerMetadata());
+  });
+
+  // --- OAuth Endpoints ---
+  app.post(
+    '/oauth/register',
+    asyncRoute(async (req, res) => {
+      const registered = await services.oauth.registerClient(req.body);
+      res.status(201).json(registered);
+    })
+  );
+
+  app.get(
+    '/oauth/authorize',
+    asyncRoute(async (req, res) => {
+      const clientId = String(req.query.client_id ?? '');
+      const redirectUri = String(req.query.redirect_uri ?? '');
+      const codeChallenge = String(req.query.code_challenge ?? '');
+      const codeChallengeMethod = String(req.query.code_challenge_method ?? '');
+      const state = String(req.query.state ?? '');
+      const scopeRaw = String(req.query.scope ?? 'read');
+      const resource = String(req.query.resource ?? services.config.mcpResourceUrl);
+
+      const client = await services.storage.oauthClients.findOne({ _id: clientId });
+      if (!client || !client.redirectUris.includes(redirectUri)) {
+        res.status(400).send('Invalid client_id or redirect_uri');
+        return;
+      }
+
+      let webPrincipal: WebSessionPrincipal | null = null;
+      try {
+        webPrincipal = await services.auth.authenticateSession(extractSessionToken(req));
+      } catch {
+        webPrincipal = null;
+      }
+      if (!webPrincipal || !webPrincipal.activeOrgId) {
+        res.status(401).send(
+          `<!doctype html><html lang="en"><meta charset="utf-8"><title>Sign in · SSOC</title>` +
+            `<body style="font:14px/1.5 system-ui;padding:40px;max-width:480px;margin:auto;color:#161925">` +
+            `<h1>Sign in required</h1><p>Sign in to your SSOC workspace first, then return to authorize <b>${escapeHtml(client.clientName)}</b>.</p>` +
+            `<a href="${escapeHtml(services.config.baseUrl)}/join">Open SSOC Sign-in</a></body></html>`
+        );
+        return;
+      }
+
+      const org = await services.storage.organizations.findOne({ _id: webPrincipal.activeOrgId });
+      const scopes = scopeRaw.split(/\s+/).filter((s) => (ALL_SCOPES as readonly string[]).includes(s));
+
+      res.send(
+        `<!doctype html><html lang="en"><meta charset="utf-8"><title>Authorize MCP Host · SSOC</title>` +
+          `<body style="font:14px/1.5 system-ui;padding:40px;max-width:520px;margin:auto;background:#F5F7FB;color:#161925">` +
+          `<div style="background:#fff;border:1px solid #E2E6EE;border-radius:10px;padding:28px">` +
+          `<h1 style="font-size:20px;margin:0 0 8px">Authorize ${escapeHtml(client.clientName)}</h1>` +
+          `<p style="color:#535D70;margin:0 0 16px">Signed in as <b>${escapeHtml(webPrincipal.name)}</b> (${escapeHtml(webPrincipal.email)}) in workspace <b>${escapeHtml(org?.name ?? webPrincipal.activeOrgId)}</b>.</p>` +
+          `<form method="POST" action="/oauth/authorize">` +
+          `<input type="hidden" name="client_id" value="${escapeHtml(clientId)}"/>` +
+          `<input type="hidden" name="redirect_uri" value="${escapeHtml(redirectUri)}"/>` +
+          `<input type="hidden" name="code_challenge" value="${escapeHtml(codeChallenge)}"/>` +
+          `<input type="hidden" name="code_challenge_method" value="${escapeHtml(codeChallengeMethod)}"/>` +
+          `<input type="hidden" name="state" value="${escapeHtml(state)}"/>` +
+          `<input type="hidden" name="resource" value="${escapeHtml(resource)}"/>` +
+          `<input type="hidden" name="csrf_token" value="${escapeHtml(webPrincipal.csrfToken)}"/>` +
+          `<p><b>Requested scopes:</b></p>` +
+          scopes.map((s) => `<label style="display:block;margin:6px 0"><input type="checkbox" name="scopes" value="${escapeHtml(s)}" checked/> ${escapeHtml(s)}</label>`).join('') +
+          `<div style="margin-top:20px;display:flex;gap:10px">` +
+          `<button type="submit" name="decision" value="allow" style="background:#4938D4;color:#fff;border:0;padding:10px 18px;border-radius:6px;font-weight:600;cursor:pointer">Approve host</button>` +
+          `<button type="submit" name="decision" value="deny" style="background:#fff;border:1px solid #E2E6EE;padding:10px 18px;border-radius:6px;cursor:pointer">Deny</button>` +
+          `</div></form></div></body></html>`
+      );
+    })
+  );
+
+  app.post(
+    '/oauth/authorize',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = getWebPrincipal(req);
+      const isJson = req.is('application/json');
+      const csrf = isJson ? req.headers[CSRF_HEADER] : req.body.csrf_token;
+      if (csrf !== p.csrfToken) {
+        throw new DomainError('FORBIDDEN', 'Invalid CSRF token');
+      }
+      const redirectUri = String(req.body.redirect_uri ?? '');
+      const state = String(req.body.state ?? '');
+      if (req.body.decision === 'deny') {
+        const u = new URL(redirectUri);
+        u.searchParams.set('error', 'access_denied');
+        if (state) u.searchParams.set('state', state);
+        if (isJson) {
+          res.json({ redirectTo: u.toString() });
+        } else {
+          res.redirect(u.toString());
+        }
+        return;
+      }
+
+      const rawScopes = req.body.scopes;
+      const scopes: string[] = Array.isArray(rawScopes)
+        ? rawScopes.map(String)
+        : typeof rawScopes === 'string'
+          ? rawScopes.split(/\s+/).filter(Boolean)
+          : ['read'];
+
+      const { code } = await services.oauth.issueAuthorizationCode(p, {
+        clientId: String(req.body.client_id ?? ''),
+        redirectUri,
+        codeChallenge: String(req.body.code_challenge ?? ''),
+        codeChallengeMethod: String(req.body.code_challenge_method ?? 'S256'),
+        resource: req.body.resource ? String(req.body.resource) : undefined,
+        scopes
+      });
+
+      const u = new URL(redirectUri);
+      u.searchParams.set('code', code);
+      if (state) u.searchParams.set('state', state);
+      if (isJson) {
+        res.json({ code, state, redirectTo: u.toString() });
+      } else {
+        res.redirect(u.toString());
+      }
+    })
+  );
+
+  app.post(
+    '/oauth/token',
+    asyncRoute(async (req, res) => {
+      const grantType = String(req.body.grant_type ?? '');
+      if (grantType === 'authorization_code') {
+        const tokens = await services.oauth.exchangeAuthorizationCode({
+          code: String(req.body.code ?? ''),
+          clientId: String(req.body.client_id ?? ''),
+          redirectUri: String(req.body.redirect_uri ?? ''),
+          codeVerifier: String(req.body.code_verifier ?? ''),
+          resource: req.body.resource ? String(req.body.resource) : undefined
+        });
+        res.json(tokens);
+        return;
+      }
+      if (grantType === 'refresh_token') {
+        const tokens = await services.oauth.refreshAccessToken({
+          refreshToken: String(req.body.refresh_token ?? ''),
+          clientId: String(req.body.client_id ?? ''),
+          resource: req.body.resource ? String(req.body.resource) : undefined
+        });
+        res.json(tokens);
+        return;
+      }
+      res.status(400).json({ error: 'unsupported_grant_type' });
+    })
+  );
+
+  app.post(
+    '/oauth/revoke',
+    asyncRoute(async (req, res) => {
+      const token = String(req.body.token ?? '');
+      await services.oauth.revokeToken(token);
+      res.json({ revoked: true });
+    })
+  );
+
+  // --- MCP Streamable HTTP Endpoint (/mcp) ---
+  app.all(
+    '/mcp',
+    asyncRoute(async (req, res) => {
+      const authHeader = req.headers.authorization;
+      const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!bearer) {
+        res.setHeader(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${services.config.baseUrl}/.well-known/oauth-protected-resource", scope="${ALL_SCOPES.join(' ')}"`
+        );
+        res.status(401).json({
+          code: 'UNAUTHENTICATED',
+          message: 'OAuth Bearer token required for /mcp',
+          retryable: false,
+          traceId: newId('tr')
+        });
+        return;
+      }
+
+      let principal: Principal;
+      try {
+        principal = await services.oauth.authenticateBearerToken(bearer);
+      } catch (err) {
+        res.setHeader(
+          'WWW-Authenticate',
+          `Bearer error="invalid_token", resource_metadata="${services.config.baseUrl}/.well-known/oauth-protected-resource"`
+        );
+        sendError(res, err);
+        return;
+      }
+
+      if (req.method === 'POST') {
+        await handleMcpHttpRequest(services, principal, req, res, req.body);
+        return;
+      }
+      res.status(405).json({ error: 'Stateless MCP endpoint accepts POST JSON-RPC requests' });
+    })
+  );
+
+  // --- Auth Routes ---
+  app.post(
+    '/v2/auth/register',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.register(req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.post(
+    '/v2/auth/verify',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.verifyEmail(String(req.body.token ?? ''));
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/auth/recover',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.requestPasswordReset(String(req.body.email ?? ''));
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/auth/reset',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.resetPassword(String(req.body.token ?? ''), String(req.body.password ?? ''));
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/auth/login',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.login(req.body);
+      res.cookie(SESSION_COOKIE, result.sessionToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: services.config.baseUrl.startsWith('https://'),
+        maxAge: services.config.sessionTtlSeconds * 1000
+      });
+      res.json({
+        csrfToken: result.csrfToken,
+        person: result.person,
+        activeOrgId: result.activeOrgId,
+        memberships: result.memberships
+      });
+    })
+  );
+  app.post(
+    '/v2/auth/logout',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      await services.auth.logout(extractSessionToken(req));
+      res.clearCookie(SESSION_COOKIE);
+      res.json({ loggedOut: true });
+    })
+  );
+  app.get(
+    '/v2/auth/me',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = getWebPrincipal(req);
+      const memberships = await services.storage.memberships
+        .find({ personId: p.personId, status: 'active' })
+        .toArray();
+      const orgIds = memberships.map((m) => m.orgId);
+      const orgs = orgIds.length
+        ? await services.storage.organizations.find({ _id: { $in: orgIds } }).toArray()
+        : [];
+      const orgMap = new Map(orgs.map((o) => [o._id, o]));
+      res.json({
+        csrfToken: p.csrfToken,
+        person: { id: p.personId, email: p.email, name: p.name },
+        activeOrgId: p.activeOrgId,
+        memberId: p.memberId,
+        role: p.role,
+        zone: p.zone,
+        memberships: memberships.map((m) => ({
+          orgId: m.orgId,
+          orgName: orgMap.get(m.orgId)?.name ?? m.orgId,
+          slug: orgMap.get(m.orgId)?.slug ?? m.orgId,
+          memberId: m._id,
+          role: m.role,
+          zone: m.zone
+        }))
+      });
+    })
+  );
+
+  // --- Workspace / Tenancy ---
+  app.post(
+    '/v2/workspaces',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.createWorkspace(getWebPrincipal(req), req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/switch',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.switchWorkspace(getWebPrincipal(req), String(req.body.orgId ?? ''));
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/verify-domain',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.verifyDomainChallenge(getWebPrincipal(req), String(req.body.challenge ?? ''));
+      res.json(result);
+    })
+  );
+  app.patch(
+    '/v2/workspaces/policy',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.updateOrgPolicy(getWebPrincipal(req), req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/invitations',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.createInvitation(getWebPrincipal(req), req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/invitations/accept',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.acceptInvitation(
+        getWebPrincipal(req),
+        String(req.body.inviteToken ?? ''),
+        req.body.zone ? String(req.body.zone) : undefined
+      );
+      res.json(result);
+    })
+  );
+  app.delete(
+    '/v2/workspaces/invitations/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.revokeInvitation(getWebPrincipal(req), req.params.id);
+      res.json(result);
+    })
+  );
+  app.patch(
+    '/v2/workspaces/members/:id/role',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.updateMemberRole(getWebPrincipal(req), req.params.id, req.body.role);
+      res.json(result);
+    })
+  );
+  app.delete(
+    '/v2/workspaces/members/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.removeMember(getWebPrincipal(req), req.params.id);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/senders',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.bindSender(getWebPrincipal(req), req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/campaigns',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.createCampaign(getWebPrincipal(req), req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.delete(
+    '/v2/workspaces/grants/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.oauth.revokeGrantById(getWebPrincipal(req), req.params.id);
+      res.json(result);
+    })
+  );
+  app.patch(
+    '/v2/workspaces/grants/:id/dispatch',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.oauth.setDispatchEnabled(
+        getWebPrincipal(req),
+        req.params.id,
+        Boolean(req.body.enabled)
+      );
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/workspaces/host-capabilities',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.recordHostCapability(getWebPrincipal(req), req.body);
+      res.json(result);
+    })
+  );
+  app.get(
+    '/v2/workspaces/export',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const data = await services.human.exportTenantData(getWebPrincipal(req));
+      res.json(data);
+    })
+  );
+
+  // --- Shared Tool Route for Web UI (same domain service as MCP!) ---
+  app.post(
+    '/v2/tools/:name',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const { structuredContent } = await services.tools.call(p, req.params.name, req.body);
+      res.json(structuredContent);
+    })
+  );
+
+  // --- Trusted Human-Only Web Routes ---
+  app.get(
+    '/v2/reviews/:id',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const snap = await services.human.getReviewSnapshot(getWebPrincipal(req), req.params.id);
+      res.json(snap);
+    })
+  );
+  app.post(
+    '/v2/reviews/:id/decision',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.decideReview(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/attempts/:id/consume',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.consumeAttempt(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/attempts/:id/reconcile',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.reconcileAttempt(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/evidence',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.recordEvidence(getWebPrincipal(req), req.body);
+      res.status(201).json(result);
+    })
+  );
+  app.post(
+    '/v2/payments/:id/verify',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.verifyPayment(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/payments/:id/reverse',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.reversePayment(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/handoffs/:id/ack',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.ackHandoff(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/coverage/:id/accept',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.decideCoverage(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/campaign-plans/:id/decision',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.decideCampaignPlan(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+
+  // --- Read Collections for Web UI (SSOC-Design aligned) ---
+  app.get(
+    '/v2/today',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const now = services.config.clock ? services.config.clock() : new Date();
+      const day = String(req.query.day ?? formatDateInZone(now, p.zone));
+      const view = req.query.view === 'team' ? 'team' : 'mine';
+      const [brief, queue, meetings, payments, handoffs, events, freshness] = await Promise.all([
+        services.tools.call(p, 'ssoc_brief', { day }),
+        services.tools.call<{ items: Array<{ id: string; [k: string]: unknown }> }>(p, 'ssoc_queue', { day, view }),
+        services.storage.meetings
+          .find({
+            orgId: p.orgId,
+            ...(view === 'team' && (p.role === 'owner' || p.role === 'manager') ? {} : { ownerMemberId: p.memberId }),
+            status: { $in: ['confirmed', 'proposed'] }
+          })
+          .sort({ start: 1 })
+          .limit(10)
+          .toArray(),
+        services.storage.payments.find({ orgId: p.orgId, status: 'pending' }).limit(10).toArray(),
+        services.storage.handoffs
+          .find({ orgId: p.orgId, state: { $in: ['prepare', 'partial', 'request_completion'] } })
+          .limit(10)
+          .toArray(),
+        services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(12).toArray(),
+        services.storage.freshness.find({ orgId: p.orgId }).toArray()
+      ]);
+      const dealIds = [
+        ...new Set([
+          ...meetings.map((m) => m.dealId),
+          ...payments.map((x) => x.dealId),
+          ...handoffs.map((h) => h.dealId),
+          ...queue.structuredContent.items.map((q) => q.id)
+        ])
+      ];
+      const deals = dealIds.length
+        ? await services.storage.deals.find({ _id: { $in: dealIds }, orgId: p.orgId }).toArray()
+        : [];
+      const companyIds = [...new Set(deals.map((d) => d.companyId))];
+      const companies = companyIds.length
+        ? await services.storage.companies.find({ _id: { $in: companyIds }, orgId: p.orgId }).toArray()
+        : [];
+      const dealMap = new Map(deals.map((d) => [d._id, d]));
+      const compMap = new Map(companies.map((c) => [c._id, c]));
+
+      res.json({
+        asOf: now.toISOString(),
+        day,
+        zone: p.zone,
+        brief: brief.structuredContent,
+        queue: {
+          ...queue.structuredContent,
+          items: queue.structuredContent.items.map((q) => ({
+            ...q,
+            companyName: compMap.get(dealMap.get(q.id)?.companyId ?? '')?.name ?? ''
+          }))
+        },
+        meetings: meetings.map((m) => ({
+          ...m,
+          dealTitle: dealMap.get(m.dealId)?.title ?? m.dealId,
+          companyName: compMap.get(dealMap.get(m.dealId)?.companyId ?? '')?.name ?? ''
+        })),
+        waiting: [
+          ...payments.map((pay) => ({
+            kind: 'payment_pending',
+            id: pay._id,
+            dealId: pay.dealId,
+            companyName: compMap.get(dealMap.get(pay.dealId)?.companyId ?? '')?.name ?? pay.dealId,
+            label: 'First payment pending verification',
+            amount: pay.amount,
+            at: pay.createdAt
+          })),
+          ...handoffs.map((h) => ({
+            kind: 'handoff_pending',
+            id: h._id,
+            dealId: h.dealId,
+            companyName: compMap.get(dealMap.get(h.dealId)?.companyId ?? '')?.name ?? h.dealId,
+            label: `Handoff ${h.state}`,
+            missing: h.missing,
+            at: h.updatedAt
+          }))
+        ],
+        activity: events,
+        freshness
+      });
+    })
+  );
+
+  app.get(
+    '/v2/inbox',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const drafts = await services.storage.drafts
+        .find({ orgId: p.orgId, reviewState: { $in: ['pending', 'approved', 'invalidated'] } })
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .toArray();
+      const dealIds = [...new Set(drafts.map((d) => d.dealId))];
+      const [deals, members] = await Promise.all([
+        dealIds.length ? services.storage.deals.find({ _id: { $in: dealIds }, orgId: p.orgId }).toArray() : [],
+        services.storage.memberships.find({ orgId: p.orgId }).toArray()
+      ]);
+      const senderMap = new Map<string, string>();
+      for (const m of members) {
+        for (const s of m.senderBindings) {
+          senderMap.set(s.id, `${m.name} <${s.address}>`);
+        }
+      }
+      const compIds = [...new Set(deals.map((d) => d.companyId))];
+      const companies = compIds.length
+        ? await services.storage.companies.find({ _id: { $in: compIds }, orgId: p.orgId }).toArray()
+        : [];
+      const inbounds = dealIds.length
+        ? await services.storage.inbound.find({ orgId: p.orgId, dealId: { $in: dealIds } }).sort({ at: -1 }).toArray()
+        : [];
+      const attempts = dealIds.length
+        ? await services.storage.attempts.find({ orgId: p.orgId, dealId: { $in: dealIds } }).sort({ createdAt: -1 }).toArray()
+        : [];
+      const dealMap = new Map(deals.map((d) => [d._id, d]));
+      const compMap = new Map(companies.map((c) => [c._id, c]));
+
+      res.json({
+        items: drafts.map((d) => {
+          const deal = dealMap.get(d.dealId);
+          const company = deal ? compMap.get(deal.companyId) : undefined;
+          const latestInbound = inbounds.find((i) => i.dealId === d.dealId) ?? null;
+          const latestAttempt = attempts.find((a) => a.draftId === d._id) ?? null;
+          return {
+            ...d,
+            senderDisplay: senderMap.get(d.sender) ?? d.sender,
+            dealTitle: deal?.title ?? d.dealId,
+            stage: deal?.stage ?? 'outreach_prepared',
+            companyName: company?.name ?? '',
+            companyDomain: company?.canonicalDomain ?? '',
+            latestInbound,
+            latestAttempt,
+            hasNewerInbound: Boolean(deal && deal.threadWatermark !== d.threadWatermark)
+          };
+        })
+      });
+    })
+  );
+
+  app.get(
+    '/v2/pipeline',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const canAll = p.role === 'owner' || p.role === 'manager';
+      const filter: Record<string, unknown> = { orgId: p.orgId };
+      if (!canAll || req.query.scope === 'mine') {
+        filter.ownerMemberId = p.memberId;
+      }
+      if (req.query.stage && typeof req.query.stage === 'string') {
+        filter.stage = req.query.stage;
+      }
+      const deals = await services.storage.deals.find(filter).sort({ dueAt: 1, updatedAt: -1 }).limit(200).toArray();
+      const compIds = [...new Set(deals.map((d) => d.companyId))];
+      const ownerIds = [...new Set(deals.map((d) => d.ownerMemberId))];
+      const [companies, members] = await Promise.all([
+        compIds.length ? services.storage.companies.find({ _id: { $in: compIds }, orgId: p.orgId }).toArray() : [],
+        ownerIds.length ? services.storage.memberships.find({ _id: { $in: ownerIds }, orgId: p.orgId }).toArray() : []
+      ]);
+      const compMap = new Map(companies.map((c) => [c._id, c]));
+      const memMap = new Map(members.map((m) => [m._id, m]));
+      res.json({
+        items: deals.map((d) => ({
+          ...d,
+          companyName: compMap.get(d.companyId)?.name ?? d.companyId,
+          companyDomain: compMap.get(d.companyId)?.canonicalDomain,
+          ownerName: memMap.get(d.ownerMemberId)?.name ?? d.ownerMemberId
+        }))
+      });
+    })
+  );
+
+  app.get(
+    '/v2/deals/:id',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const deal = await services.storage.deals.findOne({ _id: req.params.id, orgId: p.orgId });
+      if (!deal) throw new DomainError('NOT_FOUND', 'Deal not found');
+      if (deal.ownerMemberId !== p.memberId && p.role === 'seller') {
+        throw new DomainError('NOT_FOUND', 'Deal not found');
+      }
+      const [company, contacts, evidence, inbound, drafts, attempts, assets, terms, payments, handoff, meetings, events] =
+        await Promise.all([
+          services.storage.companies.findOne({ _id: deal.companyId, orgId: p.orgId }),
+          services.storage.contacts.find({ orgId: p.orgId, companyId: deal.companyId }).toArray(),
+          services.storage.evidence.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: 1 }).toArray(),
+          services.storage.inbound.find({ orgId: p.orgId, dealId: deal._id }).sort({ at: 1 }).toArray(),
+          services.storage.drafts.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: -1 }).toArray(),
+          services.storage.attempts.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: -1 }).toArray(),
+          services.storage.assets.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: -1 }).toArray(),
+          services.storage.terms.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: -1 }).toArray(),
+          services.storage.payments.find({ orgId: p.orgId, dealId: deal._id }).sort({ createdAt: -1 }).toArray(),
+          services.storage.handoffs.findOne({ orgId: p.orgId, dealId: deal._id }),
+          services.storage.meetings.find({ orgId: p.orgId, dealId: deal._id }).sort({ start: 1 }).toArray(),
+          services.storage.events.find({ orgId: p.orgId, dealId: deal._id }).sort({ at: -1 }).limit(50).toArray()
+        ]);
+      res.json({
+        deal,
+        company,
+        contacts,
+        evidence,
+        inbound,
+        drafts,
+        attempts,
+        assets,
+        terms,
+        payments,
+        handoff,
+        meetings,
+        events
+      });
+    })
+  );
+
+  app.get(
+    '/v2/deals/:id/events',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const deal = await services.storage.deals.findOne({ _id: req.params.id, orgId: p.orgId });
+      if (!deal) throw new DomainError('NOT_FOUND', 'Deal not found');
+      const events = await services.storage.events
+        .find({ orgId: p.orgId, dealId: deal._id })
+        .sort({ at: 1 })
+        .toArray();
+      res.json({ dealId: deal._id, events });
+    })
+  );
+
+  app.get(
+    '/v2/companies/:id',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const company = await services.storage.companies.findOne({ _id: req.params.id, orgId: p.orgId });
+      if (!company) throw new DomainError('NOT_FOUND', 'Company not found');
+      const [contacts, deals] = await Promise.all([
+        services.storage.contacts.find({ orgId: p.orgId, companyId: company._id }).toArray(),
+        services.storage.deals.find({ orgId: p.orgId, companyId: company._id }).toArray()
+      ]);
+      res.json({ company, contacts, deals });
+    })
+  );
+
+  app.get(
+    '/v2/research',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const [studies, plans, campaigns] = await Promise.all([
+        services.storage.studies.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
+        services.storage.campaignPlans.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
+        services.storage.campaigns.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray()
+      ]);
+      res.json({ studies, plans, campaigns });
+    })
+  );
+
+  app.get(
+    '/v2/calendar',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const [meetings, members, freshness] = await Promise.all([
+        services.storage.meetings.find({ orgId: p.orgId }).sort({ start: 1 }).toArray(),
+        services.storage.memberships.find({ orgId: p.orgId, status: 'active' }).toArray(),
+        services.storage.freshness.find({ orgId: p.orgId, source: 'calendar' }).toArray()
+      ]);
+      const dealIds = [...new Set(meetings.map((m) => m.dealId))];
+      const deals = dealIds.length
+        ? await services.storage.deals.find({ _id: { $in: dealIds }, orgId: p.orgId }).toArray()
+        : [];
+      const dealMap = new Map(deals.map((d) => [d._id, d]));
+      res.json({
+        meetings: meetings.map((m) => ({ ...m, dealTitle: dealMap.get(m.dealId)?.title ?? m.dealId })),
+        members: members.map((m) => ({ id: m._id, name: m.name, zone: m.zone, leaveWindows: m.leaveWindows })),
+        providerFreshness: freshness[0] ?? { source: 'calendar', status: 'disconnected' }
+      });
+    })
+  );
+
+  app.get(
+    '/v2/reports',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const deals = await services.storage.deals.find({ orgId: p.orgId }).toArray();
+      const payments = await services.storage.payments.find({ orgId: p.orgId }).toArray();
+      const verified = payments.filter((x) => x.status === 'verified');
+      const pending = payments.filter((x) => x.status === 'pending');
+      const reversed = payments.filter((x) => x.status === 'reversed');
+      const stages: Record<string, number> = {};
+      for (const d of deals) {
+        stages[d.stage] = (stages[d.stage] ?? 0) + 1;
+      }
+      res.json({
+        totalDeals: deals.length,
+        stages,
+        collectedByCurrency: sumMoneyByCurrency(verified.map((x) => x.amount)),
+        pendingByCurrency: sumMoneyByCurrency(pending.map((x) => x.amount)),
+        reversedByCurrency: sumMoneyByCurrency(reversed.map((x) => x.amount)),
+        limitations: [
+          'Currencies are reported separately and never summed without an explicit dated exchange rate.',
+          'Only independently verified cleared payments count as collected revenue.'
+        ]
+      });
+    })
+  );
+
+  app.get(
+    '/v2/activity',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const [events, runs, unknownAttempts, freshness] = await Promise.all([
+        services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(100).toArray(),
+        services.storage.runs.find({ orgId: p.orgId }).sort({ day: -1 }).limit(20).toArray(),
+        services.storage.attempts.find({ orgId: p.orgId, state: 'unknown' }).toArray(),
+        services.storage.freshness.find({ orgId: p.orgId }).toArray()
+      ]);
+      res.json({ events, runs, unknownAttempts, freshness });
+    })
+  );
+
+  app.get(
+    '/v2/settings',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const [org, members, invitations, tokens, capabilities, coverages] = await Promise.all([
+        services.storage.organizations.findOne({ _id: p.orgId }),
+        services.storage.memberships.find({ orgId: p.orgId }).toArray(),
+        services.storage.invitations.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
+        services.storage.oauthTokens
+          .find({ orgId: p.orgId, revokedAt: { $exists: false }, rotatedAt: { $exists: false } })
+          .toArray(),
+        services.storage.hostCapabilities.find({ orgId: p.orgId }).toArray(),
+        services.storage.coverages.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray()
+      ]);
+      res.json({
+        organization: org,
+        mcpEndpoint: services.config.mcpResourceUrl,
+        members: members.map((m) => ({
+          id: m._id,
+          name: m.name,
+          email: m.email,
+          role: m.role,
+          status: m.status,
+          zone: m.zone,
+          dailyMinutes: m.dailyMinutes,
+          maxActiveDeals: m.maxActiveDeals,
+          leaveWindows: m.leaveWindows,
+          senderBindings: m.senderBindings,
+          version: m.version
+        })),
+        invitations: invitations.map((i) => ({
+          id: i._id,
+          email: i.email,
+          role: i.role,
+          expiresAt: i.expiresAt,
+          revokedAt: i.revokedAt,
+          acceptedAt: i.acceptedAt
+        })),
+        grants: tokens.map((t) => ({
+          id: t._id,
+          clientId: t.clientId,
+          memberId: t.memberId,
+          scopes: t.scopes,
+          dispatchEnabled: t.dispatchEnabled,
+          accessExpiresAt: t.accessExpiresAt
+        })),
+        capabilities,
+        coverages
+      });
+    })
+  );
+
+  app.get(
+    '/v2/search',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const q = String(req.query.q ?? '').trim();
+      if (!q) {
+        res.json({ companies: [], deals: [], drafts: [], assets: [] });
+        return;
+      }
+      const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const canAll = p.role === 'owner' || p.role === 'manager';
+      const [companies, deals, drafts, assets] = await Promise.all([
+        services.storage.companies.find({ orgId: p.orgId, $or: [{ name: rx }, { canonicalDomain: rx }] }).limit(8).toArray(),
+        services.storage.deals
+          .find({ orgId: p.orgId, title: rx, ...(canAll ? {} : { ownerMemberId: p.memberId }) })
+          .limit(8)
+          .toArray(),
+        services.storage.drafts
+          .find({ orgId: p.orgId, $or: [{ body: rx }, { destination: rx }], ...(canAll ? {} : { createdByMemberId: p.memberId }) })
+          .limit(8)
+          .toArray(),
+        services.storage.assets.find({ orgId: p.orgId, title: rx }).limit(8).toArray()
+      ]);
+      res.json({ companies, deals, drafts, assets });
+    })
+  );
+
+  return app;
+}

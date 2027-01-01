@@ -1,0 +1,8 @@
+---
+description: Plan and build a private, verifiable synthetic software demonstration or narrated screen recording for a qualified SSOC opportunity. Use only within the assigned time and spend cap.
+name: ssoc-demo
+---
+
+Read ssoc_context, inspect strategy, proof need and existing assets. Prefer reusable evidence. Skip speculative production without a specific buying question, capacity, or a meaningful proof gap. Register ssoc_asset planned and checkpoint. Delegate if supported to a coding agent with only the sanitized brief. No customer credentials, production writes, claims of affiliation, third-party logos without permission, real personal records or external publishing.
+Brief must include fictional data, one input, one failure, human correction, visible outcome, forbidden effects and pass criteria. Example: import two order lines, stop unknown SKU, correct it, simulate approved export once. Build isolated local UI. Record run command, dependency versions, fixtures and tests. Label simulation persistently. Run success, rejection, retry and reset. Test a clean start before recording.
+Capture a real browser run at 1440×900. Aim 60–90 seconds: 0–10 buyer task, 10–35 normal path, 35–60 exception, final result and one question. Use captions or original narration. Check opening, exception, final frames, audio and readable text. Verify no exposed tabs, notifications, secrets or real addresses. Store private asset URL, evidence and revision. Missing recording support means prototype only. Failed test means failed status. Never publish or share until exact artifact and audience approved via ssoc-outreach.

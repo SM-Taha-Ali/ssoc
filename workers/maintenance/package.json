@@ -1,0 +1,16 @@
+{
+  "name": "@ssoc/worker-maintenance",
+  "version": "2.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@ssoc/domain": "*",
+    "@ssoc/storage": "*",
+    "@ssoc/services": "*"
+  }
+}

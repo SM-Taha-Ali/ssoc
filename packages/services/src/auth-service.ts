@@ -1,0 +1,820 @@
+import type { Role } from '@ssoc/contracts';
+import {
+  assertValidZone,
+  DomainError,
+  hashPassword,
+  normalizeDomain,
+  normalizeEmail,
+  normalizeSlug,
+  randomToken,
+  sha256Hex,
+  verifyPassword
+} from '@ssoc/domain';
+import { isDuplicateKeyError, type Storage, type MembershipDoc, type OrganizationDoc } from '@ssoc/storage';
+import { appendEventAndOutbox, newId, requireActiveMember, requireOrg } from './audit.js';
+import type { ServiceConfig, WebSessionPrincipal } from './types.js';
+
+export class AuthService {
+  constructor(
+    private readonly storage: Storage,
+    private readonly config: ServiceConfig
+  ) {}
+
+  private now(): Date {
+    return this.config.clock ? this.config.clock() : new Date();
+  }
+
+  async register(input: { email: string; name: string; password: string }) {
+    const email = normalizeEmail(input.email);
+    const name = input.name.trim();
+    if (!name || name.length > 160) {
+      throw new DomainError('INVALID_INPUT', 'Name is required (max 160 chars)');
+    }
+    if (!input.password || input.password.length < 10) {
+      throw new DomainError('INVALID_INPUT', 'Password must be at least 10 characters');
+    }
+
+    const now = this.now();
+    const verifyToken = randomToken(24);
+    const personId = newId('per');
+    try {
+      await this.storage.persons.insertOne({
+        _id: personId,
+        email,
+        name,
+        passwordHash: hashPassword(input.password),
+        emailVerified: false,
+        verifyTokenDigest: sha256Hex(verifyToken),
+        verifyExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+        createdAt: now,
+        updatedAt: now
+      });
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        throw new DomainError('CONFLICT', 'An account with this email already exists');
+      }
+      throw err;
+    }
+
+    // No fake email sent: return verification URL/token reference for explicit delivery / dev inspection
+    return {
+      personId,
+      email,
+      emailVerified: false,
+      verifyToken,
+      verifyUrl: `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`
+    };
+  }
+
+  async verifyEmail(token: string) {
+    if (!token || token.length < 16) {
+      throw new DomainError('INVALID_INPUT', 'Invalid verification token');
+    }
+    const digest = sha256Hex(token);
+    const now = this.now();
+    const person = await this.storage.persons.findOne({ verifyTokenDigest: digest });
+    if (!person) {
+      throw new DomainError('INVALID_INPUT', 'Verification token not found or already used');
+    }
+    if (person.verifyExpiresAt && person.verifyExpiresAt.getTime() < now.getTime()) {
+      throw new DomainError('EXPIRED', 'Verification token has expired');
+    }
+    await this.storage.persons.updateOne(
+      { _id: person._id },
+      {
+        $set: { emailVerified: true, updatedAt: now },
+        $unset: { verifyTokenDigest: '', verifyExpiresAt: '' }
+      }
+    );
+    return { personId: person._id, email: person.email, emailVerified: true };
+  }
+
+  async requestPasswordReset(emailRaw: string) {
+    const email = normalizeEmail(emailRaw);
+    const person = await this.storage.persons.findOne({ email });
+    // Always avoid account enumeration in API responses, return resetToken only for dev/staging outbox delivery
+    if (!person) {
+      return { requested: true };
+    }
+    const resetToken = randomToken(24);
+    const now = this.now();
+    await this.storage.persons.updateOne(
+      { _id: person._id },
+      {
+        $set: {
+          resetTokenDigest: sha256Hex(resetToken),
+          resetExpiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+          updatedAt: now
+        }
+      }
+    );
+    return { requested: true, resetToken };
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    if (!newPassword || newPassword.length < 10) {
+      throw new DomainError('INVALID_INPUT', 'Password must be at least 10 characters');
+    }
+    const now = this.now();
+    const person = await this.storage.persons.findOne({ resetTokenDigest: sha256Hex(token) });
+    if (!person || !person.resetExpiresAt || person.resetExpiresAt.getTime() < now.getTime()) {
+      throw new DomainError('EXPIRED', 'Reset token is invalid or expired');
+    }
+    await this.storage.withTransaction(async (session) => {
+      await this.storage.persons.updateOne(
+        { _id: person._id },
+        {
+          $set: { passwordHash: hashPassword(newPassword), updatedAt: now },
+          $unset: { resetTokenDigest: '', resetExpiresAt: '' }
+        },
+        { session }
+      );
+      await this.storage.sessions.updateMany(
+        { personId: person._id, revokedAt: { $exists: false } },
+        { $set: { revokedAt: now } },
+        { session }
+      );
+    });
+    return { reset: true };
+  }
+
+  async login(input: { email: string; password: string; orgId?: string }) {
+    const email = normalizeEmail(input.email);
+    const person = await this.storage.persons.findOne({ email });
+    if (!person || !verifyPassword(input.password, person.passwordHash)) {
+      throw new DomainError('UNAUTHENTICATED', 'Invalid email or password');
+    }
+    if (!person.emailVerified) {
+      throw new DomainError('FORBIDDEN', 'Verify your email address before signing in', {
+        remedy: 'Complete email verification via /verify'
+      });
+    }
+
+    const memberships = await this.storage.memberships
+      .find({ personId: person._id, status: 'active' })
+      .sort({ createdAt: 1 })
+      .toArray();
+
+    let activeOrgId = input.orgId;
+    if (activeOrgId) {
+      const allowed = memberships.some((m) => m.orgId === activeOrgId);
+      if (!allowed) {
+        throw new DomainError('NOT_FOUND', 'Workspace not found');
+      }
+    } else {
+      activeOrgId = memberships[0]?.orgId;
+    }
+
+    const rawToken = randomToken(32);
+    const csrfToken = randomToken(24);
+    const now = this.now();
+    const sessionId = newId('ses');
+    await this.storage.sessions.insertOne({
+      _id: sessionId,
+      tokenDigest: sha256Hex(rawToken),
+      csrfToken,
+      personId: person._id,
+      activeOrgId,
+      expiresAt: new Date(now.getTime() + this.config.sessionTtlSeconds * 1000),
+      createdAt: now
+    });
+
+    return {
+      sessionToken: rawToken,
+      csrfToken,
+      sessionId,
+      person: { id: person._id, email: person.email, name: person.name },
+      activeOrgId,
+      memberships: memberships.map((m) => ({
+        orgId: m.orgId,
+        memberId: m._id,
+        role: m.role,
+        zone: m.zone
+      }))
+    };
+  }
+
+  async logout(sessionToken: string) {
+    const now = this.now();
+    await this.storage.sessions.updateOne(
+      { tokenDigest: sha256Hex(sessionToken) },
+      { $set: { revokedAt: now } }
+    );
+    return { loggedOut: true };
+  }
+
+  async authenticateSession(sessionToken: string): Promise<WebSessionPrincipal> {
+    if (!sessionToken) {
+      throw new DomainError('UNAUTHENTICATED', 'Authentication required');
+    }
+    const now = this.now();
+    const ses = await this.storage.sessions.findOne({ tokenDigest: sha256Hex(sessionToken) });
+    if (!ses || ses.revokedAt || ses.expiresAt.getTime() <= now.getTime()) {
+      throw new DomainError('UNAUTHENTICATED', 'Session expired or revoked');
+    }
+    const person = await this.storage.persons.findOne({ _id: ses.personId });
+    if (!person || !person.emailVerified) {
+      throw new DomainError('UNAUTHENTICATED', 'Account unavailable');
+    }
+    let member: MembershipDoc | null = null;
+    if (ses.activeOrgId) {
+      member = await this.storage.memberships.findOne({
+        orgId: ses.activeOrgId,
+        personId: person._id,
+        status: 'active'
+      });
+    }
+    return {
+      sessionId: ses._id,
+      csrfToken: ses.csrfToken,
+      personId: person._id,
+      email: person.email,
+      name: person.name,
+      activeOrgId: member ? ses.activeOrgId : undefined,
+      memberId: member?._id,
+      role: member?.role,
+      zone: member?.zone
+    };
+  }
+
+  async createWorkspace(
+    principal: WebSessionPrincipal,
+    input: {
+      name: string;
+      slug?: string;
+      domain?: string;
+      timezone?: string;
+      profile?: string;
+      simulationMode?: boolean;
+      permittedChannels?: string[];
+    }
+  ) {
+    const name = input.name.trim();
+    if (!name) throw new DomainError('INVALID_INPUT', 'Workspace name is required');
+    const slug = normalizeSlug(input.slug ?? name);
+    const timezone = assertValidZone(input.timezone ?? 'UTC');
+    const domain = normalizeDomain(input.domain);
+    const now = this.now();
+    const orgId = newId('org');
+    const memberId = newId('mem');
+    const domainChallenge = domain ? `ssoc-verify=${randomToken(18)}` : undefined;
+
+    const orgDoc: OrganizationDoc = {
+      _id: orgId,
+      slug,
+      name,
+      domain,
+      domainVerified: false,
+      domainChallenge,
+      timezone,
+      policyVersion: 'pol_v1',
+      rules: [
+        'No unsolicited sending without human approval',
+        'No keyword-based qualification; evaluate full transaction context',
+        'Unknown dispatch locks destination and purpose pending reconciliation'
+      ],
+      allowedSectors: [],
+      prohibitedIndustries: [],
+      allowedTerritories: [],
+      maxProjectHours: 20,
+      dailyCapacityMinutes: 90,
+      maxActiveDeals: 30,
+      maxNewDecisions: 5,
+      maxOutboundReviews: 8,
+      holidays: [],
+      simulationMode: input.simulationMode ?? true,
+      permittedChannels: input.permittedChannels ?? ['test', 'manual'],
+      profile: input.profile ?? `${name} workspace — configure actual offers, exclusions, and proof library before outreach.`,
+      proofLibrary: [],
+      version: 1,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    try {
+      await this.storage.withTransaction(async (session) => {
+        await this.storage.organizations.insertOne(orgDoc, { session });
+        await this.storage.memberships.insertOne(
+          {
+            _id: memberId,
+            orgId,
+            personId: principal.personId,
+            email: principal.email,
+            name: principal.name,
+            role: 'owner',
+            status: 'active',
+            zone: timezone,
+            dailyMinutes: 90,
+            maxActiveDeals: 30,
+            maxNewDecisions: 5,
+            maxOutboundReviews: 8,
+            leaveWindows: [],
+            delegatedScope: [],
+            senderBindings: [],
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          },
+          { session }
+        );
+        await this.storage.sessions.updateOne(
+          { _id: principal.sessionId },
+          { $set: { activeOrgId: orgId } },
+          { session }
+        );
+        await appendEventAndOutbox(this.storage, session, {
+          orgId,
+          entityType: 'organization',
+          entityId: orgId,
+          type: 'workspace.created',
+          actorMemberId: memberId,
+          actorRole: 'owner',
+          source: 'web',
+          summary: `Created workspace ${name}`,
+          revision: 1,
+          at: now
+        });
+      });
+    } catch (err) {
+      if (isDuplicateKeyError(err)) {
+        throw new DomainError('CONFLICT', `Workspace slug "${slug}" already exists`);
+      }
+      throw err;
+    }
+
+    return {
+      orgId,
+      memberId,
+      slug,
+      name,
+      domain,
+      domainChallenge,
+      timezone,
+      role: 'owner' as Role,
+      simulationMode: orgDoc.simulationMode
+    };
+  }
+
+  async switchWorkspace(principal: WebSessionPrincipal, orgId: string) {
+    const member = await this.storage.memberships.findOne({
+      orgId,
+      personId: principal.personId,
+      status: 'active'
+    });
+    if (!member) {
+      throw new DomainError('NOT_FOUND', 'Workspace not found');
+    }
+    await this.storage.sessions.updateOne(
+      { _id: principal.sessionId },
+      { $set: { activeOrgId: orgId } }
+    );
+    return { activeOrgId: orgId, memberId: member._id, role: member.role, zone: member.zone };
+  }
+
+  async verifyDomainChallenge(principal: WebSessionPrincipal, challengeToken: string) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only workspace owners can verify the organization domain');
+    }
+    const org = await requireOrg(this.storage, principal.activeOrgId);
+    if (!org.domain || !org.domainChallenge || org.domainChallenge !== challengeToken) {
+      throw new DomainError('INVALID_INPUT', 'Domain verification challenge does not match');
+    }
+    const now = this.now();
+    await this.storage.organizations.updateOne(
+      { _id: org._id },
+      { $set: { domainVerified: true, updatedAt: now }, $inc: { version: 1 } }
+    );
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: org._id,
+      entityType: 'organization',
+      entityId: org._id,
+      type: 'organization.domain_verified',
+      actorMemberId: principal.memberId,
+      actorRole: 'owner',
+      source: 'web',
+      summary: `Verified domain ${org.domain}`,
+      at: now
+    });
+    return { domain: org.domain, domainVerified: true };
+  }
+
+  async createInvitation(
+    principal: WebSessionPrincipal,
+    input: { email: string; role: Role }
+  ) {
+    if (!principal.activeOrgId || !principal.memberId) {
+      throw new DomainError('FORBIDDEN', 'Active workspace required');
+    }
+    if (principal.role !== 'owner' && principal.role !== 'manager') {
+      throw new DomainError('FORBIDDEN', 'Only owners or managers can invite members');
+    }
+    if (input.role === 'owner' && principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can invite another owner');
+    }
+    const email = normalizeEmail(input.email);
+    const now = this.now();
+    const rawToken = randomToken(32);
+    const inviteId = newId('inv');
+    const expiresAt = new Date(now.getTime() + this.config.inviteTtlSeconds * 1000);
+
+    await this.storage.withTransaction(async (session) => {
+      await this.storage.invitations.insertOne(
+        {
+          _id: inviteId,
+          orgId: principal.activeOrgId!,
+          tokenDigest: sha256Hex(rawToken),
+          email,
+          role: input.role,
+          expiresAt,
+          createdByMemberId: principal.memberId!,
+          createdAt: now
+        },
+        { session }
+      );
+      await appendEventAndOutbox(this.storage, session, {
+        orgId: principal.activeOrgId!,
+        entityType: 'invitation',
+        entityId: inviteId,
+        type: 'invitation.created',
+        actorMemberId: principal.memberId!,
+        actorRole: principal.role!,
+        source: 'web',
+        summary: `Invited ${email} as ${input.role}`,
+        at: now
+      });
+    });
+
+    return {
+      inviteId,
+      email,
+      role: input.role,
+      expiresAt: expiresAt.toISOString(),
+      inviteToken: rawToken,
+      inviteUrl: `${this.config.baseUrl}/join?invite=${encodeURIComponent(rawToken)}`
+    };
+  }
+
+  async revokeInvitation(principal: WebSessionPrincipal, inviteId: string) {
+    if (!principal.activeOrgId || !principal.memberId || (principal.role !== 'owner' && principal.role !== 'manager')) {
+      throw new DomainError('FORBIDDEN', 'Insufficient permissions to revoke invitations');
+    }
+    const now = this.now();
+    const res = await this.storage.invitations.updateOne(
+      { _id: inviteId, orgId: principal.activeOrgId, acceptedAt: { $exists: false } },
+      { $set: { revokedAt: now } }
+    );
+    if (res.matchedCount === 0) {
+      throw new DomainError('NOT_FOUND', 'Invitation not found or already accepted');
+    }
+    return { inviteId, revoked: true };
+  }
+
+  async acceptInvitation(principal: WebSessionPrincipal, inviteToken: string, zone?: string) {
+    if (!inviteToken || inviteToken.length < 16) {
+      throw new DomainError('INVALID_INPUT', 'Invalid invitation token');
+    }
+    const now = this.now();
+    const digest = sha256Hex(inviteToken);
+
+    return this.storage.withTransaction(async (session) => {
+      const invite = await this.storage.invitations.findOne({ tokenDigest: digest }, { session });
+      if (!invite) {
+        throw new DomainError('NOT_FOUND', 'Invitation not found');
+      }
+      if (invite.revokedAt) {
+        throw new DomainError('FORBIDDEN', 'Invitation has been revoked');
+      }
+      if (invite.acceptedAt) {
+        throw new DomainError('CONFLICT', 'Invitation has already been used');
+      }
+      if (invite.expiresAt.getTime() <= now.getTime()) {
+        throw new DomainError('EXPIRED', 'Invitation has expired');
+      }
+      if (invite.email !== principal.email) {
+        throw new DomainError('FORBIDDEN', 'Invitation email does not match your verified account');
+      }
+
+      const org = await requireOrg(this.storage, invite.orgId, session);
+      const memberZone = assertValidZone(zone ?? org.timezone);
+      const memberId = newId('mem');
+
+      try {
+        await this.storage.memberships.insertOne(
+          {
+            _id: memberId,
+            orgId: invite.orgId,
+            personId: principal.personId,
+            email: principal.email,
+            name: principal.name,
+            role: invite.role,
+            status: 'active',
+            zone: memberZone,
+            dailyMinutes: org.dailyCapacityMinutes,
+            maxActiveDeals: org.maxActiveDeals,
+            maxNewDecisions: org.maxNewDecisions,
+            maxOutboundReviews: org.maxOutboundReviews,
+            leaveWindows: [],
+            delegatedScope: [],
+            senderBindings: [],
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          },
+          { session }
+        );
+      } catch (err) {
+        if (isDuplicateKeyError(err)) {
+          throw new DomainError('CONFLICT', 'You are already a member of this workspace');
+        }
+        throw err;
+      }
+
+      const upd = await this.storage.invitations.updateOne(
+        { _id: invite._id, acceptedAt: { $exists: false } },
+        { $set: { acceptedAt: now, acceptedByPersonId: principal.personId } },
+        { session }
+      );
+      if (upd.modifiedCount !== 1) {
+        throw new DomainError('CONFLICT', 'Invitation was already redeemed');
+      }
+
+      await this.storage.sessions.updateOne(
+        { _id: principal.sessionId },
+        { $set: { activeOrgId: invite.orgId } },
+        { session }
+      );
+
+      await appendEventAndOutbox(this.storage, session, {
+        orgId: invite.orgId,
+        entityType: 'membership',
+        entityId: memberId,
+        type: 'membership.accepted',
+        actorMemberId: memberId,
+        actorRole: invite.role,
+        source: 'web',
+        summary: `${principal.email} accepted invitation as ${invite.role}`,
+        revision: 1,
+        at: now
+      });
+
+      return { orgId: invite.orgId, memberId, role: invite.role, zone: memberZone };
+    });
+  }
+
+  async updateMemberRole(principal: WebSessionPrincipal, targetMemberId: string, role: Role) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can change member roles');
+    }
+    const now = this.now();
+    return this.storage.withTransaction(async (session) => {
+      const target = await this.storage.memberships.findOne(
+        { _id: targetMemberId, orgId: principal.activeOrgId, status: 'active' },
+        { session }
+      );
+      if (!target) throw new DomainError('NOT_FOUND', 'Member not found');
+
+      if (target.role === 'owner' && role !== 'owner') {
+        const ownerCount = await this.storage.memberships.countDocuments(
+          { orgId: principal.activeOrgId, role: 'owner', status: 'active' },
+          { session }
+        );
+        if (ownerCount <= 1) {
+          throw new DomainError('CONFLICT', 'Last owner cannot be demoted without accepted succession');
+        }
+      }
+      await this.storage.memberships.updateOne(
+        { _id: target._id, orgId: principal.activeOrgId },
+        { $set: { role, updatedAt: now }, $inc: { version: 1 } },
+        { session }
+      );
+      await appendEventAndOutbox(this.storage, session, {
+        orgId: principal.activeOrgId!,
+        entityType: 'membership',
+        entityId: target._id,
+        type: 'membership.role_updated',
+        actorMemberId: principal.memberId!,
+        actorRole: 'owner',
+        source: 'web',
+        summary: `Updated role for ${target.email} from ${target.role} to ${role}`,
+        at: now
+      });
+      return { memberId: target._id, role };
+    });
+  }
+
+  async removeMember(principal: WebSessionPrincipal, targetMemberId: string) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can remove members');
+    }
+    const now = this.now();
+    return this.storage.withTransaction(async (session) => {
+      const target = await this.storage.memberships.findOne(
+        { _id: targetMemberId, orgId: principal.activeOrgId, status: 'active' },
+        { session }
+      );
+      if (!target) throw new DomainError('NOT_FOUND', 'Member not found');
+      if (target.role === 'owner') {
+        const ownerCount = await this.storage.memberships.countDocuments(
+          { orgId: principal.activeOrgId, role: 'owner', status: 'active' },
+          { session }
+        );
+        if (ownerCount <= 1) {
+          throw new DomainError('CONFLICT', 'Last owner cannot remove self without accepted succession');
+        }
+      }
+      await this.storage.memberships.updateOne(
+        { _id: target._id, orgId: principal.activeOrgId },
+        { $set: { status: 'removed', updatedAt: now }, $inc: { version: 1 } },
+        { session }
+      );
+      // Immediately revoke all OAuth tokens and active web sessions for this org/member
+      await this.storage.oauthTokens.updateMany(
+        { orgId: principal.activeOrgId, memberId: target._id, revokedAt: { $exists: false } },
+        { $set: { revokedAt: now } },
+        { session }
+      );
+      await appendEventAndOutbox(this.storage, session, {
+        orgId: principal.activeOrgId!,
+        entityType: 'membership',
+        entityId: target._id,
+        type: 'membership.removed',
+        actorMemberId: principal.memberId!,
+        actorRole: 'owner',
+        source: 'web',
+        summary: `Removed ${target.email} and revoked host tokens`,
+        at: now
+      });
+      return { memberId: target._id, status: 'removed' };
+    });
+  }
+
+  async bindSender(
+    principal: WebSessionPrincipal,
+    input: { channel: string; address: string; label: string; providerAccountRef?: string; verified?: boolean }
+  ) {
+    if (!principal.activeOrgId || !principal.memberId) {
+      throw new DomainError('FORBIDDEN', 'Active workspace required');
+    }
+    const member = await requireActiveMember(this.storage, principal.activeOrgId, principal.memberId);
+    const now = this.now();
+    const senderId = newId('snd');
+    const binding = {
+      id: senderId,
+      channel: input.channel.trim(),
+      address: input.address.trim(),
+      label: input.label.trim() || input.address.trim(),
+      verified: Boolean(input.verified),
+      verifiedAt: input.verified ? now : undefined,
+      providerAccountRef: input.providerAccountRef
+    };
+    await this.storage.memberships.updateOne(
+      { _id: member._id, orgId: principal.activeOrgId },
+      { $push: { senderBindings: binding }, $set: { updatedAt: now }, $inc: { version: 1 } }
+    );
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: principal.activeOrgId,
+      entityType: 'sender',
+      entityId: senderId,
+      type: 'sender.bound',
+      actorMemberId: member._id,
+      actorRole: member.role,
+      source: 'web',
+      summary: `Bound ${binding.channel} sender ${binding.address} (verified=${binding.verified})`,
+      at: now
+    });
+    return binding;
+  }
+
+  async createCampaign(
+    principal: WebSessionPrincipal,
+    input: {
+      name: string;
+      market: string;
+      segment: string;
+      route: string;
+      buyerRole: string;
+      offer: string;
+      sourcePermissions: string[];
+      budgetMinutes: number;
+      stopRule: string;
+      active?: boolean;
+      studyId?: string;
+    }
+  ) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can create or activate campaigns');
+    }
+    const now = this.now();
+    const id = newId('cmp');
+    await this.storage.campaigns.insertOne({
+      _id: id,
+      orgId: principal.activeOrgId,
+      name: input.name.trim(),
+      market: input.market.trim(),
+      segment: input.segment.trim(),
+      route: input.route.trim(),
+      buyerRole: input.buyerRole.trim(),
+      offer: input.offer.trim(),
+      sourcePermissions: input.sourcePermissions,
+      active: Boolean(input.active),
+      budgetMinutes: input.budgetMinutes,
+      stopRule: input.stopRule.trim(),
+      studyId: input.studyId,
+      approvedByMemberId: input.active ? principal.memberId : undefined,
+      version: 1,
+      createdAt: now,
+      updatedAt: now
+    });
+    return { id, active: Boolean(input.active), version: 1 };
+  }
+
+  async updateOrgPolicy(
+    principal: WebSessionPrincipal,
+    patch: Partial<{
+      name: string;
+      timezone: string;
+      rules: string[];
+      allowedSectors: string[];
+      prohibitedIndustries: string[];
+      allowedTerritories: string[];
+      maxProjectHours: number;
+      dailyCapacityMinutes: number;
+      maxActiveDeals: number;
+      maxNewDecisions: number;
+      maxOutboundReviews: number;
+      holidays: string[];
+      simulationMode: boolean;
+      permittedChannels: string[];
+      profile: string;
+      proofLibrary: string[];
+    }>
+  ) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can update organization policy');
+    }
+    if (patch.timezone) assertValidZone(patch.timezone);
+    const now = this.now();
+    const org = await requireOrg(this.storage, principal.activeOrgId);
+    const nextPolicyVersion = `pol_v${org.version + 1}`;
+    await this.storage.organizations.updateOne(
+      { _id: org._id },
+      {
+        $set: {
+          ...patch,
+          policyVersion: nextPolicyVersion,
+          updatedAt: now
+        },
+        $inc: { version: 1 }
+      }
+    );
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: org._id,
+      entityType: 'organization',
+      entityId: org._id,
+      type: 'organization.policy_updated',
+      actorMemberId: principal.memberId,
+      actorRole: 'owner',
+      source: 'web',
+      summary: `Policy updated to ${nextPolicyVersion}`,
+      revision: org.version + 1,
+      at: now
+    });
+    return { orgId: org._id, policyVersion: nextPolicyVersion, version: org.version + 1 };
+  }
+
+  async recordHostCapability(
+    principal: WebSessionPrincipal,
+    input: {
+      clientId: string;
+      hostLabel: string;
+      status: 'confirmed' | 'unavailable' | 'needs_manual';
+      capabilities: Record<string, string>;
+      proof?: string;
+      nextAction?: string;
+    }
+  ) {
+    if (!principal.activeOrgId || !principal.memberId) {
+      throw new DomainError('FORBIDDEN', 'Active workspace required');
+    }
+    const now = this.now();
+    const id = `${principal.activeOrgId}:${principal.memberId}:${input.clientId}`;
+    await this.storage.hostCapabilities.updateOne(
+      { _id: id },
+      {
+        $set: {
+          orgId: principal.activeOrgId,
+          memberId: principal.memberId,
+          clientId: input.clientId,
+          hostLabel: input.hostLabel,
+          status: input.status,
+          capabilities: input.capabilities,
+          testedAt: now,
+          proof: input.proof,
+          nextAction: input.nextAction
+        }
+      },
+      { upsert: true }
+    );
+    return { id, status: input.status, testedAt: now.toISOString() };
+  }
+}

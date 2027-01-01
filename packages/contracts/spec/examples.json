@@ -1,0 +1,371 @@
+{
+  "note": "Independent argument fixtures. IDs, times, permissions and versions are fictional. Never replay sequentially or against live services.",
+  "calls": [
+    {
+      "name": "ssoc_context",
+      "arguments": {}
+    },
+    {
+      "name": "ssoc_queue",
+      "arguments": {
+        "day": "2027-01-04",
+        "view": "mine"
+      }
+    },
+    {
+      "name": "ssoc_run",
+      "arguments": {
+        "day": "2027-01-04",
+        "mode": "start",
+        "step": "reconcile",
+        "refs": [],
+        "notes": "Dry run",
+        "requestKey": "0b0bbd3f-693a-502a-ad49-c3d14cf5c43c",
+        "expectedVersion": 0
+      }
+    },
+    {
+      "name": "ssoc_find",
+      "arguments": {
+        "query": "buyer.example.invalid",
+        "kind": "company"
+      }
+    },
+    {
+      "name": "ssoc_inspect",
+      "arguments": {
+        "target": "deal1",
+        "section": "summary"
+      }
+    },
+    {
+      "name": "ssoc_study",
+      "arguments": {
+        "campaign": "c1",
+        "question": "External provider explicitly invited?",
+        "date": "2027-01-04",
+        "queries": [
+          "approved vendor intake"
+        ],
+        "sampling": "fictional case",
+        "results": [
+          {
+            "market": "US",
+            "channel": "portal",
+            "problem": "intake",
+            "sample": 1,
+            "eligible": 1,
+            "unknown": 0,
+            "buyerSignals": 1,
+            "costMinutes": 7,
+            "recommendation": "probe"
+          }
+        ],
+        "sources": [
+          {
+            "source": "https://buyer.example.invalid/requests/42",
+            "accessed": "2027-01-04T10:00:00+05:00",
+            "claim": "Buyer invites remote integration teams including Pakistan to simulate a reviewed project intake.",
+            "kind": "observed",
+            "limitation": "Synthetic test fixture only"
+          }
+        ],
+        "contrary": "No budget published",
+        "decision": "Test",
+        "revisit": "2027-01-18",
+        "requestKey": "2f4b8a99-0ee5-5cc6-a177-6cc93642758a",
+        "expectedVersion": 0
+      }
+    },
+    {
+      "name": "ssoc_campaign_plan",
+      "arguments": {
+        "market": "US",
+        "segment": "agency",
+        "offer": "One approved intake",
+        "route": "Vendor intake",
+        "budgetMinutes": 45,
+        "stopRule": "Pause if 0/10 viable",
+        "study": "study1",
+        "requestKey": "1e3d455c-a60b-5452-8705-2b1fd8cc7559",
+        "expectedVersion": 0
+      }
+    },
+    {
+      "name": "ssoc_capture",
+      "arguments": {
+        "campaign": "c1",
+        "company": "Example Studio",
+        "domain": "buyer.example.invalid",
+        "source": "https://buyer.example.invalid/requests/42",
+        "sourceKey": "rfp42",
+        "title": "Intake",
+        "buyerType": "buyer",
+        "observed": "2027-01-04T10:00:00+05:00",
+        "requestKey": "b961ba09-ea7a-5438-bba3-6e0ebffc0993",
+        "expectedVersion": 0
+      }
+    },
+    {
+      "name": "ssoc_research",
+      "arguments": {
+        "dealId": "deal1",
+        "facts": [
+          {
+            "source": "https://buyer.example.invalid/requests/42",
+            "accessed": "2027-01-04T10:00:00+05:00",
+            "claim": "Buyer invites remote integration teams including Pakistan to simulate a reviewed project intake.",
+            "kind": "observed",
+            "limitation": "Synthetic test fixture only"
+          }
+        ],
+        "counter": "Incumbent may already support this",
+        "hypothesis": "Need exception review",
+        "question": "How is a project identified?",
+        "contacts": [],
+        "requestKey": "1a756c4f-f98a-5776-82fc-e458e6f8b5e7",
+        "expectedVersion": 1
+      }
+    },
+    {
+      "name": "ssoc_qualify",
+      "arguments": {
+        "dealId": "deal1",
+        "engagement": "project",
+        "eligibility": "yes",
+        "geography": "yes",
+        "intent": "explicit",
+        "ethics": "pass",
+        "hours": 6,
+        "route": "Approved test portal",
+        "transaction": "Studio buys one integration pilot from a remote team",
+        "alternative": "A consultant may already own delivery",
+        "reversal": "Exclusive incumbent",
+        "evidenceIds": [
+          "ev1"
+        ],
+        "decision": "qualify",
+        "reason": "Documented external request with permitted vendor intake",
+        "requestKey": "209fa37f-05d9-5b00-8cdb-d64004e1cb69",
+        "expectedVersion": 2
+      }
+    },
+    {
+      "name": "ssoc_strategy",
+      "arguments": {
+        "dealId": "deal1",
+        "approach": "pilot",
+        "pain": "Uncertain project mapping",
+        "offer": "Draft review",
+        "proof": "Duplicate-safe mock",
+        "objection": "Already own CRM",
+        "next": "Draft reply",
+        "targetDate": "2027-01-04T14:00:00+05:00",
+        "requestKey": "465b16a7-34d5-5c54-9b9a-0d47fea515d6",
+        "expectedVersion": 3
+      }
+    },
+    {
+      "name": "ssoc_action",
+      "arguments": {
+        "dealId": "deal1",
+        "verb": "create",
+        "kind": "review",
+        "due": "2027-01-04T14:00:00+05:00",
+        "reason": "Review proof",
+        "requestKey": "79d10fd9-d796-57cf-bfa3-f34fdc6664d6",
+        "expectedVersion": 4
+      }
+    },
+    {
+      "name": "ssoc_asset",
+      "arguments": {
+        "dealId": "deal1",
+        "kind": "prototype",
+        "state": "ready",
+        "title": "Synthetic intake",
+        "locator": "https://buyer.example.invalid/requests/42",
+        "evidence": [
+          "replay passed",
+          "private access verified"
+        ],
+        "synthetic": true,
+        "visibility": "private",
+        "requestKey": "a3638037-c2c0-5ca3-8fd8-d59a5ef42727",
+        "expectedVersion": 5
+      }
+    },
+    {
+      "name": "ssoc_draft",
+      "arguments": {
+        "dealId": "deal1",
+        "purpose": "first",
+        "sender": "sender1",
+        "channel": "test",
+        "destination": "https://buyer.example.invalid/requests/42",
+        "body": "How do reviewers identify the right project when two match?",
+        "assets": [],
+        "requestKey": "3f1588e6-5652-52cf-9191-a615bd2f04da",
+        "expectedVersion": 6
+      }
+    },
+    {
+      "name": "ssoc_review",
+      "arguments": {
+        "draftId": "draft1"
+      }
+    },
+    {
+      "name": "ssoc_reserve",
+      "arguments": {
+        "draftId": "draft1",
+        "digest": "fixture-digest",
+        "sender": "sender1",
+        "requestKey": "524c863c-ad74-5c9a-ba8d-95cfcc92ded2",
+        "expectedVersion": 1
+      }
+    },
+    {
+      "name": "ssoc_receipt",
+      "arguments": {
+        "attemptId": "a1",
+        "state": "unknown",
+        "at": "2027-01-04T14:00:00+05:00",
+        "detail": "No readback. Do not retry.",
+        "requestKey": "972e4ddb-7a60-51ea-805c-3c8002691e49",
+        "expectedVersion": 1
+      }
+    },
+    {
+      "name": "ssoc_inbound",
+      "arguments": {
+        "dealId": "deal1",
+        "channel": "test",
+        "externalId": "reply42",
+        "at": "2027-01-04T10:00:00+05:00",
+        "body": "Could we discuss?",
+        "category": "interest",
+        "from": "example.invalid",
+        "requestKey": "9022d0d4-3cee-5853-8462-d6324f8ecaeb",
+        "expectedVersion": 8
+      }
+    },
+    {
+      "name": "ssoc_meeting",
+      "arguments": {
+        "dealId": "deal1",
+        "start": "2027-01-04T10:00:00+05:00",
+        "end": "2027-01-04T14:00:00+05:00",
+        "zone": "Asia/Karachi",
+        "status": "proposed",
+        "notes": "Check slots",
+        "requestKey": "8268624d-b3c6-5146-8a6a-fda24f16be08",
+        "expectedVersion": 9
+      }
+    },
+    {
+      "name": "ssoc_terms",
+      "arguments": {
+        "dealId": "deal1",
+        "mode": "pilot",
+        "scope": "One review flow",
+        "exclusions": "Production data",
+        "steps": [
+          {
+            "title": "Review",
+            "acceptance": "Replay creates no duplicate",
+            "cost": {
+              "minor": 35000,
+              "currency": "USD"
+            },
+            "hours": 6
+          }
+        ],
+        "expiry": "2027-01-20",
+        "state": "draft",
+        "requestKey": "018ff6f2-efba-5ca9-ae87-1677dc789841",
+        "expectedVersion": 10
+      }
+    },
+    {
+      "name": "ssoc_payment_report",
+      "arguments": {
+        "dealId": "deal1",
+        "termsId": "t1",
+        "amount": {
+          "minor": 35000,
+          "currency": "USD"
+        },
+        "provider": "fixture",
+        "reference": "tx1",
+        "paidAt": "2027-01-04T14:00:00+05:00",
+        "proofRef": "proof1",
+        "requestKey": "08b73dd3-8e28-57f4-820a-d4ca34e1cfad",
+        "expectedVersion": 12
+      }
+    },
+    {
+      "name": "ssoc_handoff",
+      "arguments": {
+        "dealId": "deal1",
+        "deliveryOwner": "hassan",
+        "termsId": "t1",
+        "evidenceIds": [
+          "proof1"
+        ],
+        "risks": [
+          "Awaiting acceptance"
+        ],
+        "state": "prepare",
+        "requestKey": "25e2b329-4c23-54a1-9c80-e416daeaa673",
+        "expectedVersion": 14
+      }
+    },
+    {
+      "name": "ssoc_disposition",
+      "arguments": {
+        "dealId": "deal1",
+        "state": "hold",
+        "reason": "Eligibility not yet confirmed",
+        "revisit": "2027-01-04T14:00:00+05:00",
+        "requestKey": "17a65b27-903e-55f9-8af5-706004e1bd00",
+        "expectedVersion": 3
+      }
+    },
+    {
+      "name": "ssoc_availability",
+      "arguments": {
+        "start": "2027-01-04T10:00:00+05:00",
+        "end": "2027-01-04T14:00:00+05:00",
+        "mode": "away",
+        "coverMember": "hassan",
+        "requestKey": "d3f06e82-c1ce-5033-b973-c5478b929e0d",
+        "expectedVersion": 1
+      }
+    },
+    {
+      "name": "ssoc_transfer",
+      "arguments": {
+        "dealId": "deal1",
+        "toMember": "hassan",
+        "reason": "Cover accepted",
+        "requestKey": "6c9c1cd5-62c4-59dd-aca2-c2dadb7b4b22",
+        "expectedVersion": 5
+      }
+    },
+    {
+      "name": "ssoc_metrics",
+      "arguments": {
+        "start": "2027-01-04",
+        "end": "2027-01-31",
+        "scope": "mine"
+      }
+    },
+    {
+      "name": "ssoc_brief",
+      "arguments": {
+        "day": "2027-01-04"
+      }
+    }
+  ]
+}

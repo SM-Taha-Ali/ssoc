@@ -1,0 +1,274 @@
+import React, { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { apiFetch, setCsrfToken } from './api';
+
+export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
+  const [params] = useSearchParams();
+  const invite = params.get('invite') ?? '';
+  const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [verifyInfo, setVerifyInfo] = useState<{ token: string; email: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const nav = useNavigate();
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      if (mode === 'register') {
+        const reg = await apiFetch<{ verifyToken: string; email: string }>('/v2/auth/register', {
+          method: 'POST',
+          json: { email, name, password }
+        });
+        setVerifyInfo({ token: reg.verifyToken, email: reg.email });
+        setLoading(false);
+        return;
+      }
+      const login = await apiFetch<{ csrfToken: string; activeOrgId?: string }>('/v2/auth/login', {
+        method: 'POST',
+        json: { email, password }
+      });
+      setCsrfToken(login.csrfToken);
+      if (invite) {
+        await apiFetch('/v2/workspaces/invitations/accept', {
+          method: 'POST',
+          json: { inviteToken: invite }
+        });
+      }
+      onAuthed();
+      nav(login.activeOrgId || invite ? '/today' : '/setup');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verifyNow() {
+    if (!verifyInfo) return;
+    setError('');
+    setLoading(true);
+    try {
+      await apiFetch('/v2/auth/verify', { method: 'POST', json: { token: verifyInfo.token } });
+      const login = await apiFetch<{ csrfToken: string; activeOrgId?: string }>('/v2/auth/login', {
+        method: 'POST',
+        json: { email, password }
+      });
+      setCsrfToken(login.csrfToken);
+      if (invite) {
+        await apiFetch('/v2/workspaces/invitations/accept', {
+          method: 'POST',
+          json: { inviteToken: invite }
+        });
+        onAuthed();
+        nav('/today');
+      } else {
+        onAuthed();
+        nav('/setup');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <div className="brand" style={{ paddingLeft: 0 }}>
+          <span className="brand-mark">S</span>
+          <span>SSOC</span>
+        </div>
+        <h1 style={{ fontSize: 22, marginBottom: 6 }}>
+          {mode === 'login' ? 'Sign in to your workspace' : invite ? 'Accept workspace invitation' : 'Create your SSOC account'}
+        </h1>
+        <p style={{ color: 'var(--muted)', marginTop: 0, marginBottom: 18 }}>
+          Multi-tenant pre-sales operations &amp; authenticated MCP connector.
+        </p>
+
+        {error && <div className="alert bad" role="alert">{error}</div>}
+        {verifyInfo ? (
+          <div>
+            <div className="alert ok">
+              Account created for <b>{verifyInfo.email}</b>. Verify email to continue (dev mode exposes token directly; no external email sent).
+            </div>
+            <button type="button" className="btn btn-primary" style={{ width: '100%' }} disabled={loading} onClick={verifyNow}>
+              Verify email &amp; continue
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit}>
+            {mode === 'register' && (
+              <div className="field">
+                <label htmlFor="name">Full name</label>
+                <input id="name" required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="email">Work email</label>
+              <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+            </div>
+            <div className="field">
+              <label htmlFor="password">Password (min 10 characters)</label>
+              <input id="password" type="password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 6 }} disabled={loading}>
+              {loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
+            </button>
+          </form>
+        )}
+
+        <div style={{ marginTop: 18, fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--muted)' }}>
+          <button
+            type="button"
+            className="btn"
+            style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--primary)' }}
+            onClick={() => { setVerifyInfo(null); setError(''); setMode(mode === 'login' ? 'register' : 'login'); }}
+          >
+            {mode === 'login' ? 'Create account' : 'Already have an account?'}
+          </button>
+          <Link to="/recover">Recover access</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function VerifyPage() {
+  const [params] = useSearchParams();
+  const [token, setToken] = useState(params.get('token') ?? '');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    try {
+      await apiFetch('/v2/auth/verify', { method: 'POST', json: { token } });
+      setMsg('Email verified. You can now sign in.');
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Verification failed');
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <h1 style={{ fontSize: 22, marginBottom: 10 }}>Verify email</h1>
+        {msg && <div className="alert ok">{msg} <Link to="/join">Sign in</Link></div>}
+        {err && <div className="alert bad" role="alert">{err}</div>}
+        <form onSubmit={submit}>
+          <div className="field">
+            <label htmlFor="vtok">Verification token</label>
+            <input id="vtok" required value={token} onChange={(e) => setToken(e.target.value)} />
+          </div>
+          <button className="btn btn-primary" type="submit">Verify</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function RecoverPage() {
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    await apiFetch('/v2/auth/recover', { method: 'POST', json: { email } });
+    setSent(true);
+  }
+  return (
+    <div className="auth-page">
+      <div className="auth-card">
+        <h1 style={{ fontSize: 22, marginBottom: 10 }}>Recover access</h1>
+        {sent ? (
+          <div className="alert ok">If an account exists for that email, a reset link has been queued. <Link to="/join">Back to sign in</Link></div>
+        ) : (
+          <form onSubmit={submit}>
+            <div className="field">
+              <label htmlFor="remail">Work email</label>
+              <input id="remail" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <button className="btn btn-primary" type="submit">Request reset</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SetupPage({ onComplete }: { onComplete: () => void }) {
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState('');
+  const [domain, setDomain] = useState('');
+  const [timezone, setTimezone] = useState('Asia/Karachi');
+  const [error, setError] = useState('');
+  const nav = useNavigate();
+
+  async function createWs(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    try {
+      await apiFetch('/v2/workspaces', {
+        method: 'POST',
+        json: { name, domain: domain || undefined, timezone, simulationMode: true, permittedChannels: ['test', 'manual'] }
+      });
+      onComplete();
+      setStep(2);
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : 'Failed to create workspace');
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-card" style={{ maxWidth: 520 }}>
+        <div className="pill" style={{ marginBottom: 12 }}>Setup · Step {step} of 4</div>
+        <h1 style={{ fontSize: 22, marginBottom: 8 }}>Set up your workspace</h1>
+        {error && <div className="alert bad" role="alert">{error}</div>}
+        {step === 1 && (
+          <form onSubmit={createWs}>
+            <div className="field">
+              <label htmlFor="wsname">Workspace name</label>
+              <input id="wsname" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. QuminAI" />
+            </div>
+            <div className="field">
+              <label htmlFor="wsdom">Company domain (optional)</label>
+              <input id="wsdom" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="quminai.com" />
+            </div>
+            <div className="field">
+              <label htmlFor="wstz">Business timezone (IANA)</label>
+              <input id="wstz" required value={timezone} onChange={(e) => setTimezone(e.target.value)} />
+            </div>
+            <p className="row-sub" style={{ marginBottom: 14 }}>
+              New workspaces default to empty data and simulation mode (sending disabled).
+            </p>
+            <button type="submit" className="btn btn-primary">Create workspace</button>
+          </form>
+        )}
+        {step > 1 && (
+          <div>
+            <p style={{ color: 'var(--muted)' }}>
+              {step === 2 && 'Invite teammates in Settings → Team. Passwords, model subscriptions and personal chats remain separate.'}
+              {step === 3 && 'Connect your own MCP host in Settings → Connected agents, or skip and use SSOC manually in the browser.'}
+              {step === 4 && 'Run a synthetic dry run in simulation mode before enabling any real channel.'}
+            </p>
+            <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+              {step < 4 ? (
+                <button className="btn btn-primary" onClick={() => setStep(step + 1)}>Continue</button>
+              ) : (
+                <button className="btn btn-primary" onClick={() => nav('/today')}>Open Today</button>
+              )}
+              <button className="btn" onClick={() => nav('/today')}>Skip to workspace</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

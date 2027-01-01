@@ -1,0 +1,4575 @@
+{
+  "tools": [
+    {
+      "name": "ssoc_context",
+      "description": "Resolve active organization and member, campaign assignments, capability policy and available capacity before any work.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "org": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "member": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "manager",
+              "seller"
+            ]
+          },
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "campaigns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "region": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "segment": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "offer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "route": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "exclusions": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "cap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "region",
+                "segment",
+                "offer",
+                "route",
+                "exclusions",
+                "cap"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "capacity": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "booked": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "available": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "openSlots": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "demoLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "away": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "minutes",
+              "booked",
+              "available",
+              "openSlots",
+              "newLimit",
+              "demoLimit",
+              "away"
+            ],
+            "additionalProperties": false
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          },
+          "profile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "org",
+          "member",
+          "role",
+          "zone",
+          "policyVersion",
+          "campaigns",
+          "capacity",
+          "allowed",
+          "profile",
+          "rules"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_queue",
+      "description": "Read scoped commitments, pending reviews and work due. Empty is valid. No automatic claiming.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "mine",
+              "coverage",
+              "team"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "day",
+          "view"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "owner": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "due": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "label",
+                "status",
+                "owner"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "capacity": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "booked": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "available": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "openSlots": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "demoLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "away": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "minutes",
+              "booked",
+              "available",
+              "openSlots",
+              "newLimit",
+              "demoLimit",
+              "away"
+            ],
+            "additionalProperties": false
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "items",
+          "capacity",
+          "blockers"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_run",
+      "description": "Start or resume one daily run per member and business date. Checkpoint or finish with linked items. Return existing run on overlap.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "day": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "start",
+              "resume",
+              "checkpoint",
+              "complete",
+              "partial"
+            ]
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "step": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "day",
+          "mode",
+          "step",
+          "refs",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "leaseUntil": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "remaining": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "booked": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "available": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "openSlots": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "demoLimit": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "away": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "minutes",
+              "booked",
+              "available",
+              "openSlots",
+              "newLimit",
+              "demoLimit",
+              "away"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "remaining"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_find",
+      "description": "Search scoped records or check organization collision. Mask private opportunities. No web search.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "company",
+              "contact",
+              "opportunity",
+              "asset",
+              "run",
+              "study",
+              "draft"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "query",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "owner": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "due": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "label",
+                "status",
+                "owner"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "collision": {
+            "type": "string",
+            "enum": [
+              "clear",
+              "owned",
+              "restricted",
+              "ambiguous"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "items",
+          "collision"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_inspect",
+      "description": "Read an allowed record and related evidence. Redact personal fields outside assignment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "section": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "evidence",
+              "thread",
+              "assets",
+              "timeline",
+              "commercial",
+              "draft",
+              "study",
+              "run"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "target",
+          "section"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "record": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "owner": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "due": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              },
+              "next": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "label",
+              "status",
+              "owner"
+            ],
+            "additionalProperties": false
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "deal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "company": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "stage": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "owner": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "campaign": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "next": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "due": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              },
+              "qualification": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "rationale": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "amount": {
+                "type": "object",
+                "properties": {
+                  "minor": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "currency": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                },
+                "required": [
+                  "minor",
+                  "currency"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "company",
+              "stage",
+              "owner",
+              "campaign"
+            ],
+            "additionalProperties": false
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "address": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "source"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                },
+                "accessed": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "published": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date"
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "claim": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "observed",
+                    "reported",
+                    "inferred",
+                    "unknown"
+                  ]
+                },
+                "sample": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "limitation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "source",
+                "accessed",
+                "claim",
+                "kind",
+                "limitation"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "maxItems": 100
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "at": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "in",
+                    "out",
+                    "internal"
+                  ]
+                },
+                "channel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "body": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "direction",
+                "channel",
+                "body",
+                "status"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "locator": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "status",
+                "locator",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "actor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "result": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "at",
+                "actor",
+                "action",
+                "result",
+                "ref"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "record",
+          "detail"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_study",
+      "description": "Save a dated market experiment with falsifiable hypothesis, sampling and recommendation. No campaign activation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "campaign": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "date": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          },
+          "sampling": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "market": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "channel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "problem": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "sample": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "eligible": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "buyerSignals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "costMinutes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "recommendation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "market",
+                "channel",
+                "problem",
+                "sample",
+                "eligible",
+                "unknown",
+                "buyerSignals",
+                "costMinutes",
+                "recommendation"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                },
+                "accessed": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "published": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date"
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "claim": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "observed",
+                    "reported",
+                    "inferred",
+                    "unknown"
+                  ]
+                },
+                "sample": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "limitation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "source",
+                "accessed",
+                "claim",
+                "kind",
+                "limitation"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "contrary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "decision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "revisit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "campaign",
+          "question",
+          "date",
+          "queries",
+          "sampling",
+          "results",
+          "sources",
+          "contrary",
+          "decision",
+          "revisit"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "review": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "recorded"
+            ]
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "review"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_campaign_plan",
+      "description": "Suggest a new segment test or revision to the owner. Activation belongs to owner UI.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "market": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "segment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "offer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "budgetMinutes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stopRule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "study": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "market",
+          "segment",
+          "offer",
+          "route",
+          "budgetMinutes",
+          "stopRule",
+          "study"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "reviewId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "reviewId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_capture",
+      "description": "Atomically normalize and claim one commercial signal. Enforce organization collision and capacity. No unsolicited sending.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "campaign": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "company": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "uri"
+          },
+          "sourceKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "buyerType": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "seller",
+              "employer",
+              "unclear"
+            ]
+          },
+          "contact": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "uri"
+              }
+            },
+            "required": [
+              "name",
+              "role",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "observed": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "campaign",
+          "company",
+          "source",
+          "sourceKey",
+          "title",
+          "buyerType",
+          "observed"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "companyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "deal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "company": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "stage": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "owner": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "campaign": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "next": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "due": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              },
+              "qualification": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "rationale": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "amount": {
+                "type": "object",
+                "properties": {
+                  "minor": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "currency": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                },
+                "required": [
+                  "minor",
+                  "currency"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "company",
+              "stage",
+              "owner",
+              "campaign"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "companyId",
+          "deal"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_research",
+      "description": "Attach dated source-backed observations, counterevidence, pain hypothesis and one validation question.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                },
+                "accessed": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "published": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date"
+                },
+                "period": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "claim": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "observed",
+                    "reported",
+                    "inferred",
+                    "unknown"
+                  ]
+                },
+                "sample": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "limitation": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                }
+              },
+              "required": [
+                "source",
+                "accessed",
+                "claim",
+                "kind",
+                "limitation"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "counter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "hypothesis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "address": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "uri"
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "source"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "facts",
+          "counter",
+          "hypothesis",
+          "question",
+          "contacts"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "maxItems": 100
+          },
+          "next": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "evidenceIds",
+          "next"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_qualify",
+      "description": "Record external eligibility, halal fit and feasible scope. Server applies exclusions before priority.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "engagement": {
+            "type": "string",
+            "enum": [
+              "employee",
+              "project",
+              "agency",
+              "partner",
+              "rfp",
+              "prospect",
+              "unknown"
+            ]
+          },
+          "eligibility": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "geography": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "explicit",
+              "inferred",
+              "unknown"
+            ]
+          },
+          "ethics": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "review",
+              "exclude"
+            ]
+          },
+          "hours": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "route": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "transaction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "alternative": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "reversal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "maxItems": 100
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "qualify",
+              "hold",
+              "reject"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "engagement",
+          "eligibility",
+          "geography",
+          "intent",
+          "ethics",
+          "route",
+          "transaction",
+          "alternative",
+          "reversal",
+          "evidenceIds",
+          "decision",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "qualified",
+              "hold",
+              "disqualified"
+            ]
+          },
+          "gate": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "host",
+                  "manual",
+                  "blocked"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "checked": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "mode",
+              "reason",
+              "checked"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "result",
+          "gate"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_strategy",
+      "description": "Plan one next step with measurable success and proof choice. Never invent budget.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "approach": {
+            "type": "string",
+            "enum": [
+              "question",
+              "proposal",
+              "partner",
+              "demo",
+              "pilot",
+              "discovery"
+            ]
+          },
+          "pain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "offer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "proof": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "objection": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "next": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "targetDate": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "estimate": {
+            "type": "object",
+            "properties": {
+              "minor": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "minor",
+              "currency"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "approach",
+          "pain",
+          "offer",
+          "proof",
+          "objection",
+          "next",
+          "targetDate"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "taskId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_action",
+      "description": "Schedule, complete or defer one internal task. Server blocks sending and enforces sequence limits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "verb": {
+            "type": "string",
+            "enum": [
+              "create",
+              "complete",
+              "defer",
+              "cancel"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "research",
+              "reply",
+              "followup",
+              "meeting",
+              "proposal",
+              "demo",
+              "payment",
+              "handoff",
+              "review"
+            ]
+          },
+          "due": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "verb",
+          "kind",
+          "due",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "status": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "owner": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "due": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              },
+              "next": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "label",
+              "status",
+              "owner"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "item"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_asset",
+      "description": "Register or update isolated prototype, walkthrough or document metadata. Ready requires tests and access review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "assetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "prototype",
+              "video",
+              "proposal",
+              "brief"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "building",
+              "ready",
+              "failed"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "uri"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "approved-share"
+            ]
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "kind",
+          "state",
+          "title",
+          "synthetic",
+          "visibility"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "assetRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "assetRef"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_draft",
+      "description": "Create immutable action revision for approval. Replacing a draft invalidates prior grant. Does not send.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "first",
+              "followup",
+              "reply",
+              "proposal",
+              "calendar",
+              "share",
+              "handoff",
+              "reminder"
+            ]
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "destination": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "previous": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "termsId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "purpose",
+          "sender",
+          "channel",
+          "destination",
+          "body",
+          "assets"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "gate": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "host",
+                  "manual",
+                  "blocked"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "checked": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "mode",
+              "reason",
+              "checked"
+            ],
+            "additionalProperties": false
+          },
+          "reviewUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "uri"
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "digest",
+          "gate",
+          "reviewUrl"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_review",
+      "description": "Show canonical content, attachment revisions and human grant status. Cannot approve.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draftId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "draftId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "expired",
+              "invalidated",
+              "used"
+            ]
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "destination": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reviewUrl": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "uri"
+          },
+          "expires": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "state",
+          "sender",
+          "destination",
+          "channel",
+          "body",
+          "assets",
+          "digest",
+          "version",
+          "reviewUrl"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_reserve",
+      "description": "Consume a valid human grant for this exact revision and create a single-use dispatch attempt. Host performs the external action.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "draftId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "draftId",
+          "digest",
+          "sender"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "validUntil": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "host",
+              "manual"
+            ]
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "attemptId",
+          "validUntil",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_receipt",
+      "description": "Append outcome of reserved action. Unknown locks retry. Evidence must match attempt and channel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "reported",
+              "confirmed",
+              "failed",
+              "unknown"
+            ]
+          },
+          "proofRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "providerEvent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "at": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "attemptId",
+          "state",
+          "at",
+          "detail"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "next": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_inbound",
+      "description": "Record deduplicated reply from authorized source. Pause queued sends immediately, even for ambiguous messages.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "channel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "externalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "at": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "interest",
+              "question",
+              "decline",
+              "stop",
+              "bounce",
+              "away",
+              "other"
+            ]
+          },
+          "returnAt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "channel",
+          "externalId",
+          "at",
+          "from",
+          "body",
+          "category"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "suppressed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "paused",
+          "suppressed"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_meeting",
+      "description": "Record proposed, confirmed, cancelled, moved, completed or missed meeting. Does not send invitations.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "start": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "confirmed",
+              "cancelled",
+              "moved",
+              "held",
+              "missed"
+            ]
+          },
+          "evidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "start",
+          "end",
+          "zone",
+          "status",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "next": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "next"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_terms",
+      "description": "Version a scoped offer and acceptance rules. Buyer acceptance requires evidence. External proposal goes through draft.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "previous": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "pilot",
+              "milestone",
+              "retainer"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "exclusions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "acceptance": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "cost": {
+                  "type": "object",
+                  "properties": {
+                    "minor": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "currency": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "pattern": "^[A-Z]{3}$"
+                    }
+                  },
+                  "required": [
+                    "minor",
+                    "currency"
+                  ],
+                  "additionalProperties": false
+                },
+                "hours": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "title",
+                "acceptance",
+                "cost",
+                "hours"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "expiry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "accepted",
+              "declined"
+            ]
+          },
+          "evidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "mode",
+          "scope",
+          "exclusions",
+          "steps",
+          "expiry",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "total": {
+            "type": "object",
+            "properties": {
+              "minor": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "minor",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          "firstDue": {
+            "type": "object",
+            "properties": {
+              "minor": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "minor",
+              "currency"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "total",
+          "firstDue"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_payment_report",
+      "description": "Report a claimed receipt for independent verification. Cannot set Won or verify funds.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "termsId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "amount": {
+            "type": "object",
+            "properties": {
+              "minor": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000,
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "minor",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "paidAt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "proofRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "termsId",
+          "amount",
+          "provider",
+          "reference",
+          "paidAt",
+          "proofRef"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "previously_verified"
+            ]
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_handoff",
+      "description": "Save delivery checklist and destination references. Complete only after payment, proof of onboarding and delivery owner acknowledgment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "deliveryOwner": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "termsId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "slackRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "clickupRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "maxItems": 100
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "prepare",
+              "partial",
+              "request_completion"
+            ]
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "deliveryOwner",
+          "termsId",
+          "evidenceIds",
+          "risks",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_disposition",
+      "description": "Pause or close with reason. New signal or inbound required for dormant reactivation. Suppression wins.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "hold",
+              "dormant",
+              "lost",
+              "disqualified",
+              "suppressed",
+              "reopen"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "evidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "revisit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "state",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "stage"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_availability",
+      "description": "Set own absence or return. Coverage requires approved membership and consent. Never impersonate a colleague.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "start": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "away",
+              "return"
+            ]
+          },
+          "coverMember": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "start",
+          "end",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "affected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uncovered": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "affected",
+          "uncovered"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_transfer",
+      "description": "Propose transfer of deal to enabled member. Owner or manager and recipient acceptance required.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dealId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "toMember": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "expiry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestKey",
+          "expectedVersion",
+          "dealId",
+          "toMember",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "unchanged",
+              "pending"
+            ]
+          },
+          "reviewId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "version",
+          "outcome",
+          "reviewId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_metrics",
+      "description": "Return scoped cohort denominators and collected money by currency. No predictions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "end": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "mine",
+              "team"
+            ]
+          },
+          "campaign": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "scope"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "key",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "collected": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "minor": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "currency": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "pattern": "^[A-Z]{3}$"
+                }
+              },
+              "required": [
+                "minor",
+                "currency"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "limitations": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "counts",
+          "collected",
+          "limitations"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_brief",
+      "description": "Read the latest persisted daily checkpoint and current exceptions even when another host failed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "running",
+              "partial",
+              "complete"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "owner": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "due": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "format": "date-time"
+                },
+                "next": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "priority": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "label",
+                "status",
+                "owner"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 100
+          },
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "maxItems": 100
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "lastSync": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "state",
+          "items",
+          "blockers",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ]
+}
