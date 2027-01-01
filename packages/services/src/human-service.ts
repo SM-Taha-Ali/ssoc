@@ -8,6 +8,7 @@ import {
 } from '@ssoc/domain';
 import type { Storage } from '@ssoc/storage';
 import { appendEventAndOutbox, newId, requireOrg } from './audit.js';
+import { ALLOWED_CONFIG_PROPOSAL_KEYS } from './onboarding.js';
 import type { ServiceConfig, WebSessionPrincipal } from './types.js';
 
 /**
@@ -780,6 +781,124 @@ export class HumanService {
           at: now
         });
         return { planId: plan._id, status: input.decision, campaignId };
+      }
+    });
+    return result;
+  }
+
+  /**
+   * Owner approves (full or partial) or rejects an AI-proposed configuration change.
+   * Server strictly enforces the allowed-key whitelist; simulationMode, roles, and approval rules can never be applied via proposal.
+   */
+  async decideConfigProposal(
+    principal: WebSessionPrincipal,
+    proposalId: string,
+    input: { decision: 'approved' | 'rejected'; selectedKeys?: string[]; note?: string; requestKey: string }
+  ) {
+    const { orgId, memberId, role } = this.assertWorkspace(principal);
+    if (role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can approve or reject organization configuration proposals');
+    }
+    const now = this.now();
+    const allowedSet = new Set<string>(ALLOWED_CONFIG_PROPOSAL_KEYS);
+    const { result } = await this.storage.runIdempotent({
+      orgId,
+      memberId,
+      tool: 'web_config_proposal_decide',
+      requestKey: input.requestKey,
+      payload: { proposalId, ...input },
+      fn: async (session) => {
+        const prop = await this.storage.configProposals.findOne({ _id: proposalId, orgId }, { session });
+        if (!prop) throw new DomainError('NOT_FOUND', 'Configuration proposal not found');
+        if (prop.status !== 'pending_owner_review') {
+          throw new DomainError('CONFLICT', `Proposal already resolved (${prop.status})`);
+        }
+        const allKeys = Object.keys(prop.changes);
+        if (input.decision === 'rejected') {
+          await this.storage.configProposals.updateOne(
+            { _id: prop._id, orgId },
+            {
+              $set: {
+                status: 'rejected',
+                rejectedKeys: allKeys,
+                appliedKeys: [],
+                reviewedByMemberId: memberId,
+                reviewNote: input.note,
+                updatedAt: now
+              },
+              $inc: { version: 1 }
+            },
+            { session }
+          );
+          await appendEventAndOutbox(this.storage, session, {
+            orgId,
+            entityType: 'config_proposal',
+            entityId: prop._id,
+            type: 'config_proposal.rejected',
+            actorMemberId: memberId,
+            actorRole: role,
+            source: 'web',
+            summary: `Rejected configuration proposal: ${prop.summary}`,
+            revision: prop.version + 1,
+            at: now
+          });
+          return { proposalId: prop._id, status: 'rejected', appliedKeys: [] as string[] };
+        }
+
+        const requested = input.selectedKeys && input.selectedKeys.length > 0 ? input.selectedKeys : allKeys;
+        const bad = requested.filter((k) => !allowedSet.has(k) || !(k in prop.changes));
+        if (bad.length > 0) {
+          throw new DomainError('INVALID_INPUT', `Invalid or disallowed proposal key(s): ${bad.join(', ')}`);
+        }
+        const patch: Record<string, unknown> = {};
+        for (const k of requested) {
+          patch[k] = prop.changes[k];
+        }
+        const org = await requireOrg(this.storage, orgId, session);
+        const nextPolicyVersion = `pol_v${org.version + 1}`;
+        await this.storage.organizations.updateOne(
+          { _id: org._id },
+          {
+            $set: {
+              ...patch,
+              policyVersion: nextPolicyVersion,
+              onboardingCompletedAt: org.onboardingCompletedAt ?? now,
+              updatedAt: now
+            },
+            $inc: { version: 1 }
+          },
+          { session }
+        );
+        const rejectedKeys = allKeys.filter((k) => !requested.includes(k));
+        const status = rejectedKeys.length > 0 ? 'partially_approved' : 'approved';
+        await this.storage.configProposals.updateOne(
+          { _id: prop._id, orgId },
+          {
+            $set: {
+              status,
+              appliedKeys: requested,
+              rejectedKeys,
+              reviewedByMemberId: memberId,
+              reviewNote: input.note,
+              updatedAt: now
+            },
+            $inc: { version: 1 }
+          },
+          { session }
+        );
+        await appendEventAndOutbox(this.storage, session, {
+          orgId,
+          entityType: 'config_proposal',
+          entityId: prop._id,
+          type: `config_proposal.${status}`,
+          actorMemberId: memberId,
+          actorRole: role,
+          source: 'web',
+          summary: `Applied ${requested.length} configuration field(s) -> ${nextPolicyVersion}`,
+          revision: prop.version + 1,
+          at: now
+        });
+        return { proposalId: prop._id, status, appliedKeys: requested, policyVersion: nextPolicyVersion };
       }
     });
     return result;

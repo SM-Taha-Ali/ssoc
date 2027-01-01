@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, formatMoney, initials, stageColor, stageLabel, uuid } from './api';
+import { TablePageSkeleton } from './Skeletons';
 
 interface DealRow {
   _id: string;
@@ -103,7 +104,7 @@ export function PipelinePage() {
       </div>
 
       {isLoading ? (
-        <p className="row-sub">Loading pipeline…</p>
+        <TablePageSkeleton rows={6} />
       ) : error ? (
         <div className="alert bad">{error instanceof Error ? error.message : 'Error loading pipeline'}</div>
       ) : items.length === 0 ? (

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Send, ExternalLink } from 'lucide-react';
 import { apiFetch, initials, stageColor, stageLabel, uuid } from './api';
+import { InboxSkeleton } from './Skeletons';
 
 interface InboxItem {
   _id: string;
@@ -120,7 +121,7 @@ export function InboxPage() {
     }
   }
 
-  if (isLoading) return <div className="page"><p className="row-sub">Loading inbox…</p></div>;
+  if (isLoading) return <InboxSkeleton />;
   if (error) return <div className="page"><div className="alert bad">{error instanceof Error ? error.message : 'Inbox error'}</div></div>;
 
   if (items.length === 0) {

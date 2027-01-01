@@ -41,6 +41,7 @@ import {
   requireActiveMember,
   requireOrg
 } from './audit.js';
+import { assertAllowedProposalKeys, computeOnboardingReadiness } from './onboarding.js';
 import type { Principal, ServiceConfig, ToolCallEnvelope } from './types.js';
 
 const PAGE_SIZE = 25;
@@ -397,6 +398,8 @@ export class ToolService {
         return this.handleBrief(args, principal, org, member, traceId, now);
       case 'ssoc_playbook':
         return this.handlePlaybook(args, principal, traceId, now);
+      case 'ssoc_config_propose':
+        return this.handleConfigPropose(args, principal, org, member, traceId, now);
       default:
         throw new DomainError('NOT_FOUND', `Unhandled tool: ${toolName}`);
     }
@@ -484,7 +487,7 @@ export class ToolService {
     now: Date
   ) {
     const localDate = formatDateInZone(now, member.zone);
-    const [campaigns, freshRows, activeRun, coverActive, capData] = await Promise.all([
+    const [campaigns, freshRows, activeRun, coverActive, capData, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount] = await Promise.all([
       this.storage.campaigns.find({ orgId: org._id, active: true }).sort({ createdAt: 1 }).toArray(),
       this.storage.freshness.find({ orgId: org._id }).toArray(),
       this.storage.runs.findOne({ orgId: org._id, memberId: member._id, day: localDate }),
@@ -495,8 +498,21 @@ export class ToolService {
         start: { $lte: now },
         end: { $gt: now }
       }),
-      this.computeMemberCapacity(org, member, now)
+      this.computeMemberCapacity(org, member, now),
+      this.storage.oauthTokens.countDocuments({ orgId: org._id, revokedAt: { $exists: false } }),
+      this.storage.studies.countDocuments({ orgId: org._id }),
+      this.storage.configProposals.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
+      this.storage.campaignPlans.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
+      this.storage.runs.countDocuments({ orgId: org._id })
     ]);
+    const onboarding = computeOnboardingReadiness(org, {
+      connectedAgents,
+      studies: studiesCount,
+      activeCampaigns: campaigns.length,
+      pendingConfigProposals,
+      pendingCampaignPlans,
+      runs: runsCount
+    });
     const bundle = this.getIntelligence();
     const inboxFresh = freshRows.find((f) => f.source === 'inbox');
     const calFresh = freshRows.find((f) => f.source === 'calendar');
@@ -550,7 +566,8 @@ export class ToolService {
       connections: {
         hostDispatchEnabled: principal.dispatchEnabled,
         verifiedSenders: member.senderBindings.filter((s) => s.verified).length
-      }
+      },
+      onboarding
     };
     if (principal.clientId) out.hostClient = principal.clientId;
     if (activeRun) {
@@ -1334,6 +1351,7 @@ export class ToolService {
             budgetMinutes: args.budgetMinutes as number,
             stopRule: args.stopRule as string,
             studyId: study._id,
+            ...(args.reasoning ? { reasoning: args.reasoning as Record<string, unknown> } : {}),
             status: 'pending_owner_review',
             proposedByMemberId: member._id,
             version: 1,
@@ -1351,6 +1369,75 @@ export class ToolService {
           actorRole: member.role,
           source: principal.source,
           summary: `Proposed campaign plan for ${args.market} / ${args.segment}`,
+          revision: 1,
+          at: now
+        });
+        return { id, version: 1, outcome: 'created', reviewId: id };
+      }
+    });
+    return { traceId, asOf: iso(now), ...result };
+  }
+
+  private async handleConfigPropose(
+    args: Record<string, unknown>,
+    principal: Principal,
+    org: OrganizationDoc,
+    member: MembershipDoc,
+    traceId: string,
+    now: Date
+  ) {
+    if ((args.expectedVersion as number) !== 0) {
+      throw new DomainError('INVALID_INPUT', 'ssoc_config_propose creates a new proposal; expectedVersion must be 0');
+    }
+    const changes = (args.changes ?? {}) as Record<string, unknown>;
+    try {
+      assertAllowedProposalKeys(changes);
+    } catch (err) {
+      throw new DomainError('FORBIDDEN', err instanceof Error ? err.message : 'Disallowed configuration fields');
+    }
+    if (typeof changes.website === 'string') {
+      allowSafeUrl(changes.website);
+    }
+    const sources = (args.sources as Array<{ url: string; title: string; accessed: string; limitation?: string }>) ?? [];
+    for (const s of sources) {
+      allowSafeUrl(s.url);
+    }
+
+    const { result } = await this.storage.runIdempotent({
+      orgId: org._id,
+      memberId: member._id,
+      tool: 'ssoc_config_propose',
+      requestKey: args.requestKey as string,
+      payload: args,
+      fn: async (session) => {
+        const id = newId('cfg');
+        await this.storage.configProposals.insertOne(
+          {
+            _id: id,
+            orgId: org._id,
+            status: 'pending_owner_review',
+            summary: args.summary as string,
+            rationale: args.rationale as string,
+            questions: (args.questions as string[]) ?? [],
+            sources,
+            changes,
+            playbookVersion: args.playbookVersion as string | undefined,
+            proposedByMemberId: member._id,
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          },
+          { session }
+        );
+        await appendEventAndOutbox(this.storage, session, {
+          orgId: org._id,
+          entityType: 'config_proposal',
+          entityId: id,
+          type: 'config_proposal.proposed',
+          actorMemberId: member._id,
+          actorRole: member.role,
+          source: principal.source,
+          summary: `Proposed organization configuration: ${String(args.summary).slice(0, 120)}`,
           revision: 1,
           at: now
         });

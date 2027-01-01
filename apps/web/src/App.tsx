@@ -9,6 +9,7 @@ import { InboxPage } from './InboxPage';
 import { PipelinePage } from './PipelinePage';
 import { DealPage } from './DealPage';
 import { ActivityPage, CalendarPage, CompanyPage, ReportsPage, ResearchPage, SettingsPage } from './OtherPages';
+import { AppShellSkeleton } from './Skeletons';
 
 export function App() {
   const qc = useQueryClient();
@@ -35,7 +36,7 @@ export function App() {
   }
 
   if (isLoading) {
-    return <div className="auth-page"><p className="row-sub">Loading SSOC…</p></div>;
+    return <AppShellSkeleton />;
   }
 
   return (

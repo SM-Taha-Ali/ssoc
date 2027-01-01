@@ -49,9 +49,9 @@ test('Slice 02: OAuth 2.1 discovery, PKCE S256, token rotation, reuse revocation
     assert.equal(forbidden.isError, true);
     assert.equal(forbidden.error.code, 'FORBIDDEN');
 
-    // Primary client sees all 28 tools and gets structuredContent + matching TextContent
+    // Primary client sees all 29 tools and gets structuredContent + matching TextContent
     const fullList = await h.mcpCall(fullClient.tokens.access_token, 'tools/list', {});
-    assert.equal(fullList.json.result.tools.length, 28);
+    assert.equal(fullList.json.result.tools.length, 29);
     const ctxRes = await h.mcpTool(fullClient.tokens.access_token, 'ssoc_context', {});
     assert.equal(ctxRes.isError, false);
     assert.deepEqual(JSON.parse(ctxRes.text), ctxRes.data);

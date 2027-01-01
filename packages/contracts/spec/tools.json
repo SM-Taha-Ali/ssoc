@@ -355,6 +355,102 @@
               "verifiedSenders"
             ],
             "additionalProperties": false
+          },
+          "onboarding": {
+            "type": "object",
+            "properties": {
+              "complete": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "needs_setup",
+                  "in_progress",
+                  "ready"
+                ]
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "maxItems": 30
+              },
+              "blockers": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "maxItems": 30
+              },
+              "recommendedSteps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "maxItems": 20
+              },
+              "pendingConfigProposals": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pendingCampaignPlans": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "steps": {
+                "type": "array",
+                "maxItems": 10,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "done": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "done",
+                    "detail"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "complete",
+              "status",
+              "missing",
+              "blockers",
+              "recommendedSteps",
+              "pendingConfigProposals",
+              "pendingCampaignPlans",
+              "steps"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1636,6 +1732,30 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160
+          },
+          "reasoning": {
+            "type": "object",
+            "properties": {
+              "whyMarket": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "whySegment": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "buyingSignals": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "commercialOpportunity": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "competitiveEnvironment": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "recommendedOffer": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "acquisitionChannels": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+                "maxItems": 20
+              },
+              "risksAndAssumptions": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "sources": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                "maxItems": 30
+              },
+              "evaluationCriteria": { "type": "string", "minLength": 1, "maxLength": 2000 }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -4935,6 +5055,99 @@
       },
       "annotations": {
         "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_config_propose",
+      "description": "Propose organization configuration changes for owner review (positioning, services, target industries, ICPs, target markets, pricing, exclusions, proof library, rules, capacity, channels). Never disables simulation mode, expands permissions, or removes approval requirements.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "expectedVersion": { "type": "integer", "minimum": 0 },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "questions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 600 },
+            "maxItems": 20
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+                "accessed": { "type": "string", "minLength": 1, "maxLength": 80 },
+                "limitation": { "type": "string", "minLength": 1, "maxLength": 600 }
+              },
+              "required": ["url", "title", "accessed"],
+              "additionalProperties": false
+            }
+          },
+          "playbookVersion": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "website": { "type": "string", "minLength": 1, "maxLength": 500 },
+              "positioning": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "profile": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "services": {
+                "type": "array",
+                "maxItems": 30,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+                    "pricingGuidance": { "type": "string", "maxLength": 500 },
+                    "typicalHours": { "type": "integer", "minimum": 0, "maximum": 2000 },
+                    "exclusions": { "type": "string", "maxLength": 1000 }
+                  },
+                  "required": ["name", "description"],
+                  "additionalProperties": false
+                }
+              },
+              "allowedSectors": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "maxItems": 50 },
+              "icps": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 30 },
+              "allowedTerritories": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "maxItems": 50 },
+              "pricingNotes": { "type": "string", "minLength": 1, "maxLength": 3000 },
+              "prohibitedIndustries": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "maxItems": 50 },
+              "proofLibrary": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 50 },
+              "rules": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 50 },
+              "maxProjectHours": { "type": "integer", "minimum": 1, "maximum": 2000 },
+              "dailyCapacityMinutes": { "type": "integer", "minimum": 15, "maximum": 720 },
+              "maxActiveDeals": { "type": "integer", "minimum": 1, "maximum": 200 },
+              "maxNewDecisions": { "type": "integer", "minimum": 1, "maximum": 50 },
+              "maxOutboundReviews": { "type": "integer", "minimum": 1, "maximum": 50 },
+              "permittedChannels": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 80 }, "maxItems": 20 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["requestKey", "expectedVersion", "summary", "rationale", "questions", "sources", "changes"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 4000, "format": "date-time" },
+          "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "version": { "type": "integer", "minimum": 1 },
+          "outcome": { "type": "string", "enum": ["created"] },
+          "reviewId": { "type": "string", "minLength": 1, "maxLength": 160 }
+        },
+        "required": ["traceId", "asOf", "id", "version", "outcome", "reviewId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

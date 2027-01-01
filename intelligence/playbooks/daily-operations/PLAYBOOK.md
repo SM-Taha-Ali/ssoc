@@ -2,18 +2,28 @@
 id: daily-operations
 skill: ssoc-day
 title: Daily Sales Operations
-version: 1.0.0
+version: 1.1.0
 minPluginVersion: 1.0.0
-publishedAt: 2027-01-01T12:30:00Z
+publishedAt: 2027-01-01T17:05:00Z
 dependencies: []
 changelog:
+  - "1.1.0: Initiate intelligent organization onboarding when ssoc_context.onboarding.complete is false; propose config via ssoc_config_propose without fabricating facts."
   - "1.0.0: Initial canonical daily operating rhythm extracted from ssoc-day."
 ---
 
 # Daily Sales Operations
 
 ## Purpose
-Run or resume SSOC sales work for the authenticated OAuth member, including morning preparation, absence handling, daily briefing, approvals, and next steps.
+Run or resume SSOC sales work for the authenticated OAuth member, including first-run organization onboarding, morning preparation, absence handling, daily briefing, approvals, and next steps.
+
+## First-Run Organization Onboarding (when `onboarding.complete === false`)
+If `ssoc_context` returns `onboarding.complete === false`, **do NOT pretend to run routine prospect discovery against an empty profile.** Instead:
+1. Check `onboarding.missing`, `onboarding.blockers`, and `onboarding.pendingConfigProposals` / `onboarding.pendingCampaignPlans`.
+2. If the organization profile is missing, research the organization's public website (if known), stated capabilities, market opportunities, competitive positioning, and viable international customer segments (do not restrict to Pakistan or UAE).
+3. Ask the owner **only** questions that cannot reasonably be answered from available evidence (e.g., delivery exclusions, pricing floors, real proof, target capacity).
+4. **Never invent** experience, client relationships, case studies, revenue figures, or delivery capabilities.
+5. Submit a structured proposal via `ssoc_config_propose` (positioning, services & offers, target industries, ICPs, target markets, pricing guidance, industry exclusions, proof library, rules, capacity, outreach channels) citing real URLs and `playbookVersion: "daily-operations@1.1.0"`. Proposals stay pending until the owner reviews and approves in **Settings → Organization**. AI can never disable simulation mode, expand permissions, or bypass approval rules.
+6. Next, retrieve `ssoc_playbook("market-research")`, run international market research (`ssoc_study`), and submit a proposed campaign via `ssoc_campaign_plan` with full 10-point `reasoning` for owner approval on **Research**.
 
 ## Operating Sequence
 1. **Resolve context first** — Call `ssoc_context` and `ssoc_queue`. Verify organization, member, role, host, actual sender, timezone, local date, operating mode, approved campaigns, intelligence release, plugin compatibility, policy, last sync, active run, leave, and capacity. If compatibility reports `update_required`, stop and tell the user clearly. Never claim effects when SSOC is unreachable.

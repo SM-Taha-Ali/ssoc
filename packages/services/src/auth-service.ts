@@ -758,10 +758,33 @@ export class AuthService {
     return { id, active: Boolean(input.active), version: 1 };
   }
 
+  async updateCampaign(
+    principal: WebSessionPrincipal,
+    campaignId: string,
+    patch: Partial<{ active: boolean; budgetMinutes: number; stopRule: string; offer: string; buyerRole: string }>
+  ) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can update campaigns');
+    }
+    const now = this.now();
+    const res = await this.storage.campaigns.findOneAndUpdate(
+      { _id: campaignId, orgId: principal.activeOrgId },
+      { $set: { ...patch, updatedAt: now }, $inc: { version: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!res) throw new DomainError('NOT_FOUND', 'Campaign not found');
+    return res;
+  }
+
   async updateOrgPolicy(
     principal: WebSessionPrincipal,
     patch: Partial<{
       name: string;
+      website: string;
+      positioning: string;
+      services: Array<{ name: string; description: string; pricingGuidance?: string; typicalHours?: number; exclusions?: string }>;
+      icps: string[];
+      pricingNotes: string;
       timezone: string;
       rules: string[];
       allowedSectors: string[];

@@ -1,6 +1,6 @@
 # SSOC Plugin (Claude / Claude Code)
 
-Version: 1.0.0
+Version: 1.0.1
 MCP endpoint: `https://soc.quminai.com/mcp`
 
 1. Add this marketplace or install `plugins/ssoc-claude`.

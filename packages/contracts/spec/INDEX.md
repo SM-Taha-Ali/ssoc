@@ -196,3 +196,10 @@ Retrieve the latest reviewed SSOC sales methodology playbook dynamically with co
 Input  `playbook:id knownVersion?:str clientVersion?:str`
 
 Result  `id:id skill:str title:str version:str release:str changed:bool digest:str content?:str dependencies:*id changelog:*str compatibility:object`
+
+### ssoc_config_propose · research
+Propose organization configuration changes (positioning, services, target industries, ICPs, markets, pricing, exclusions, proof library, rules, capacity, channels) for owner review. Cannot disable simulation mode, expand permissions, or bypass approvals.
+
+Input  `summary rationale questions:*str sources:*proof changes:object playbookVersion?:str`
+
+Result  `reviewId:id`

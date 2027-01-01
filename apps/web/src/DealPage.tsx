@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { apiFetch, formatMoney, humanizeSummary, initials, stageColor, stageLabel, uuid } from './api';
+import { DetailSkeleton } from './Skeletons';
 
 export function DealPage() {
   const { id } = useParams();
@@ -61,7 +62,7 @@ export function DealPage() {
     }
   }
 
-  if (isLoading) return <div className="page"><p className="row-sub">Loading opportunity…</p></div>;
+  if (isLoading) return <DetailSkeleton />;
   if (error || !data) {
     return (
       <div className="page">

@@ -372,7 +372,30 @@
       "arguments": {
         "playbook": "qualification",
         "knownVersion": "0.9.0",
-        "clientVersion": "1.0.0"
+        "clientVersion": "1.0.1"
+      }
+    },
+    {
+      "name": "ssoc_config_propose",
+      "arguments": {
+        "requestKey": "ex_cfg_prop_01",
+        "expectedVersion": 0,
+        "summary": "Initial organization profile proposal",
+        "rationale": "Drafted from public website facts and owner goals.",
+        "questions": ["Confirm your minimum pilot floor in USD."],
+        "sources": [
+          {
+            "url": "https://example.com",
+            "title": "Company site",
+            "accessed": "2027-01-01T12:00:00Z"
+          }
+        ],
+        "playbookVersion": "daily-operations@1.1.0",
+        "changes": {
+          "positioning": "Automation partner for B2B digital agencies.",
+          "allowedTerritories": ["United States", "United Kingdom"],
+          "prohibitedIndustries": ["Gambling"]
+        }
       }
     }
   ]

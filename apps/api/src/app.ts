@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import { ALL_SCOPES, compareSemver, intelligenceBundle, type ToolScope } from '@ssoc/contracts';
 import { DomainError, formatDateInZone, sumMoneyByCurrency } from '@ssoc/domain';
 import {
+  computeOnboardingReadiness,
   newId,
   type SsocServices,
   type WebSessionPrincipal,
@@ -567,6 +568,24 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       res.status(201).json(result);
     })
   );
+  app.patch(
+    '/v2/workspaces/campaigns/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.updateCampaign(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/config-proposals/:id/decision',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.human.decideConfigProposal(getWebPrincipal(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
   app.delete(
     '/v2/workspaces/grants/:id',
     requireSession,
@@ -739,6 +758,25 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(12).toArray(),
         services.storage.freshness.find({ orgId: p.orgId }).toArray()
       ]);
+      const [org, connectedAgents, studiesCount, activeCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount] = await Promise.all([
+        services.storage.organizations.findOne({ _id: p.orgId }),
+        services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
+        services.storage.studies.countDocuments({ orgId: p.orgId }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
+        services.storage.configProposals.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
+        services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
+        services.storage.runs.countDocuments({ orgId: p.orgId })
+      ]);
+      const onboarding = org
+        ? computeOnboardingReadiness(org, {
+            connectedAgents,
+            studies: studiesCount,
+            activeCampaigns,
+            pendingConfigProposals,
+            pendingCampaignPlans,
+            runs: runsCount
+          })
+        : undefined;
       const dealIds = [
         ...new Set([
           ...meetings.map((m) => m.dealId),
@@ -795,7 +833,8 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
           }))
         ],
         activity: events,
-        freshness
+        freshness,
+        onboarding
       });
     })
   );
@@ -1062,7 +1101,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireSession,
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
-      const [org, members, invitations, tokens, clients, capabilities, coverages] = await Promise.all([
+      const [org, members, invitations, tokens, clients, capabilities, coverages, configProposals, studiesCount, activeCampaigns, pendingCampaignPlans, runsCount] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.memberships.find({ orgId: p.orgId }).toArray(),
         services.storage.invitations.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
@@ -1073,8 +1112,25 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
           .toArray(),
         services.storage.oauthClients.find({}).toArray(),
         services.storage.hostCapabilities.find({ orgId: p.orgId }).toArray(),
-        services.storage.coverages.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray()
+        services.storage.coverages.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
+        services.storage.configProposals.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
+        services.storage.studies.countDocuments({ orgId: p.orgId }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
+        services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
+        services.storage.runs.countDocuments({ orgId: p.orgId })
       ]);
+      const connectedAgents = tokens.filter((t) => !t.revokedAt && t.refreshExpiresAt.getTime() > Date.now()).length;
+      const pendingConfigProposals = configProposals.filter((cp) => cp.status === 'pending_owner_review').length;
+      const onboarding = org
+        ? computeOnboardingReadiness(org, {
+            connectedAgents,
+            studies: studiesCount,
+            activeCampaigns,
+            pendingConfigProposals,
+            pendingCampaignPlans,
+            runs: runsCount
+          })
+        : undefined;
       const clientMap = new Map(clients.map((c) => [c._id, c.clientName]));
       const memberMap = new Map(members.map((m) => [m._id, m]));
       const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
@@ -1116,6 +1172,9 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       });
       res.json({
         organization: org,
+        currentUserRole: p.role,
+        onboarding,
+        configProposals,
         mcpEndpoint: services.config.mcpResourceUrl,
         intelligence: {
           release: intel.release,

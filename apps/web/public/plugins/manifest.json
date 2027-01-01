@@ -1,31 +1,31 @@
 {
   "env": "production",
   "mcpUrl": "https://soc.quminai.com/mcp",
-  "pluginVersion": "1.0.0",
+  "pluginVersion": "1.0.1",
   "distributionRepo": "SM-Taha-Ali/ssoc-plugins",
-  "intelligenceRelease": "2027.01.01",
+  "intelligenceRelease": "2027.01.02",
   "minPluginVersion": "1.0.0",
-  "builtAt": "2027-01-01T13:09:14.979Z",
+  "builtAt": "2027-01-01T17:05:36.477Z",
   "artifacts": {
     "codex": {
       "file": "ssoc-codex.zip",
-      "size": 7457,
-      "sha256": "15f49e8719e6c5c91d42959a5faeba4b521fe8fd08a65b08efc97996b8f142bb"
+      "size": 7628,
+      "sha256": "01c00060cbd4e1dff33f290b6f6eb49f03342883c61f538b57b9df5ab08d02e8"
     },
     "claude": {
       "file": "ssoc-claude.zip",
-      "size": 7578,
-      "sha256": "3dfe29c4acb3dac4ed1a582fc1d11f1e6e15879d209edf1208331aa43c3d7eff"
+      "size": 7750,
+      "sha256": "0f3e2af26d2d7078165eb0ec0a06f7efcef3b96fff5ed9f88f81b0889d092443"
     },
     "antigravity": {
       "file": "ssoc-antigravity.zip",
-      "size": 8179,
-      "sha256": "0417325f413a57bc7572954f1c487dbbc839cc9e016dc4f447696a0a861c7c78"
+      "size": 8351,
+      "sha256": "65a43b651adbe0bc13999e9d6825f17ac4c009efb5b384459850612b0eda9895"
     },
     "skillsOnly": {
       "file": "ssoc-skills-bundle.zip",
-      "size": 6228,
-      "sha256": "98efbb149a8b6a353e67b0b71cde4444c84ae0fd834b155f8f218aa4bd7851b8"
+      "size": 6400,
+      "sha256": "c6686504e3331ed405119d3e62f648ba5e1b11882ee7f2874a7e5ac12e7097fb"
     }
   }
 }

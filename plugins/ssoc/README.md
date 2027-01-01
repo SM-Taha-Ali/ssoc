@@ -1,6 +1,6 @@
 # SSOC Plugin (ChatGPT / Codex)
 
-Version: 1.0.0
+Version: 1.0.1
 MCP endpoint: `https://soc.quminai.com/mcp`
 
 1. Install this plugin or add the marketplace `/.agents/plugins/marketplace.json`.

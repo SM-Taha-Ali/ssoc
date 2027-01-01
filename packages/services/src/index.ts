@@ -7,6 +7,7 @@ import { defaultServiceConfig, type ServiceConfig } from './types.js';
 
 export * from './types.js';
 export * from './audit.js';
+export * from './onboarding.js';
 export * from './auth-service.js';
 export * from './oauth-service.js';
 export * from './tool-service.js';

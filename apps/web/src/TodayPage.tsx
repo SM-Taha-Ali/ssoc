@@ -1,8 +1,20 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, AlertTriangle, ArrowRight, Clock } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ArrowRight, Clock, Circle, Sparkles } from 'lucide-react';
 import { apiFetch, formatMoney, humanizeSummary, initials } from './api';
+import { TodaySkeleton } from './Skeletons';
+
+interface OnboardingInfo {
+  complete: boolean;
+  status: 'needs_setup' | 'in_progress' | 'ready';
+  missing: string[];
+  blockers: string[];
+  recommendedSteps: string[];
+  pendingConfigProposals: number;
+  pendingCampaignPlans: number;
+  steps: Array<{ id: string; label: string; done: boolean; detail: string }>;
+}
 
 interface TodayData {
   asOf: string;
@@ -14,6 +26,7 @@ interface TodayData {
   waiting: Array<{ kind: string; id: string; dealId: string; companyName: string; label: string; amount?: { minor: number; currency: string }; missing?: string[]; at: string }>;
   activity: Array<{ _id: string; type: string; summary: string; at: string }>;
   freshness: Array<{ source: string; status: string; lastSuccessAt?: string }>;
+  onboarding?: OnboardingInfo;
 }
 
 export function TodayPage() {
@@ -22,7 +35,7 @@ export function TodayPage() {
     queryFn: () => apiFetch<TodayData>('/v2/today')
   });
 
-  if (isLoading) return <div className="page"><p className="row-sub">Loading today’s desk…</p></div>;
+  if (isLoading) return <TodaySkeleton />;
   if (error) {
     return (
       <div className="page">
@@ -90,6 +103,55 @@ export function TodayPage() {
           )}
         </div>
       </section>
+
+      {data.onboarding && !data.onboarding.complete && (
+        <section className="panel panel-pad" style={{ marginBottom: 24, borderColor: '#c9c2fa', background: '#fbfaff' }} aria-label="Workspace onboarding">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Sparkles size={17} color="var(--primary)" aria-hidden="true" />
+              <h2 style={{ margin: 0 }}>Set up your AI sales desk</h2>
+            </div>
+            <span className="pill warn">
+              {data.onboarding.steps.filter((s) => s.done).length} / {data.onboarding.steps.length} complete
+            </span>
+          </div>
+          <p className="row-sub" style={{ margin: '6px 0 0' }}>
+            Configure manually in SSOC or ask your connected AI assistant to <b>“Start my sales day”</b> — it will research your website and propose your profile, markets, and first campaign for review.
+          </p>
+          {(data.onboarding.pendingConfigProposals > 0 || data.onboarding.pendingCampaignPlans > 0) && (
+            <div className="alert ok" style={{ marginTop: 12, marginBottom: 0, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span>
+                {data.onboarding.pendingConfigProposals > 0 && `${data.onboarding.pendingConfigProposals} AI configuration proposal(s) awaiting review. `}
+                {data.onboarding.pendingCampaignPlans > 0 && `${data.onboarding.pendingCampaignPlans} campaign plan(s) awaiting approval.`}
+              </span>
+              <span style={{ display: 'flex', gap: 8 }}>
+                {data.onboarding.pendingConfigProposals > 0 && <Link to="/settings?tab=organization" className="btn btn-primary" style={{ minHeight: 30, padding: '4px 10px' }}>Review profile</Link>}
+                {data.onboarding.pendingCampaignPlans > 0 && <Link to="/research" className="btn btn-primary" style={{ minHeight: 30, padding: '4px 10px' }}>Review campaigns</Link>}
+              </span>
+            </div>
+          )}
+          <div className="onboarding-steps">
+            {data.onboarding.steps.map((step) => {
+              const to =
+                step.id === 'connect_agent' ? '/settings?tab=agents' :
+                step.id === 'org_profile' ? '/settings?tab=organization' :
+                step.id === 'market_research' || step.id === 'approve_campaign' ? '/research' :
+                '/settings?tab=agents';
+              return (
+                <Link key={step.id} to={to} className={`onboarding-step${step.done ? ' done' : ''}`}>
+                  {step.done
+                    ? <CheckCircle2 size={18} color="#16794f" style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+                    : <Circle size={18} color="var(--muted)" style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>{step.label}</div>
+                    <div className="row-sub" style={{ fontSize: 12, marginTop: 2 }}>{step.detail}</div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {data.brief.blockers.length > 0 && (
         <div className="alert warn" role="status">

@@ -26,6 +26,14 @@ export interface SenderBindingDoc {
   providerAccountRef?: string;
 }
 
+export interface ServiceOfferDoc {
+  name: string;
+  description: string;
+  pricingGuidance?: string;
+  typicalHours?: number;
+  exclusions?: string;
+}
+
 export interface OrganizationDoc {
   _id: string;
   slug: string;
@@ -33,6 +41,12 @@ export interface OrganizationDoc {
   domain?: string;
   domainVerified: boolean;
   domainChallenge?: string;
+  website?: string;
+  positioning?: string;
+  services?: ServiceOfferDoc[];
+  icps?: string[];
+  pricingNotes?: string;
+  onboardingCompletedAt?: Date;
   timezone: string;
   policyVersion: string;
   rules: string[];
@@ -211,6 +225,19 @@ export interface StudyDoc {
   createdAt: Date;
 }
 
+export interface CampaignPlanReasoning {
+  whyMarket?: string;
+  whySegment?: string;
+  buyingSignals?: string;
+  commercialOpportunity?: string;
+  competitiveEnvironment?: string;
+  recommendedOffer?: string;
+  acquisitionChannels?: string[];
+  risksAndAssumptions?: string;
+  sources?: string[];
+  evaluationCriteria?: string;
+}
+
 export interface CampaignPlanDoc {
   _id: string;
   orgId: string;
@@ -221,7 +248,28 @@ export interface CampaignPlanDoc {
   budgetMinutes: number;
   stopRule: string;
   studyId: string;
+  reasoning?: CampaignPlanReasoning;
   status: 'pending_owner_review' | 'activated' | 'rejected';
+  proposedByMemberId: string;
+  reviewedByMemberId?: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ConfigProposalDoc {
+  _id: string;
+  orgId: string;
+  status: 'pending_owner_review' | 'approved' | 'partially_approved' | 'rejected';
+  summary: string;
+  rationale: string;
+  questions: string[];
+  sources: Array<{ url: string; title: string; accessed: string; limitation?: string }>;
+  changes: Record<string, unknown>;
+  appliedKeys?: string[];
+  rejectedKeys?: string[];
+  reviewNote?: string;
+  playbookVersion?: string;
   proposedByMemberId: string;
   reviewedByMemberId?: string;
   version: number;
@@ -676,6 +724,7 @@ export class Storage {
   get campaigns(): Collection<CampaignDoc> { return this.db.collection('campaigns'); }
   get studies(): Collection<StudyDoc> { return this.db.collection('studies'); }
   get campaignPlans(): Collection<CampaignPlanDoc> { return this.db.collection('campaign_plans'); }
+  get configProposals(): Collection<ConfigProposalDoc> { return this.db.collection('config_proposals'); }
   get companies(): Collection<CompanyDoc> { return this.db.collection('companies'); }
   get contacts(): Collection<ContactDoc> { return this.db.collection('contacts'); }
   get evidence(): Collection<EvidenceDoc> { return this.db.collection('evidence'); }
@@ -747,7 +796,8 @@ export class Storage {
         { orgId: 1, memberId: 1, tool: 1, requestKey: 1 },
         { unique: true }
       ),
-      this.freshness.createIndex({ orgId: 1, source: 1 }, { unique: true })
+      this.freshness.createIndex({ orgId: 1, source: 1 }, { unique: true }),
+      this.configProposals.createIndex({ orgId: 1, status: 1, createdAt: -1 })
     ]);
   }
 
