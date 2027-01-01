@@ -5,6 +5,19 @@ import { apiFetch, setCsrfToken } from './api';
 export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
   const [params] = useSearchParams();
   const invite = params.get('invite') ?? '';
+  const rawNext = params.get('next') ?? '';
+  const safeNext = rawNext === '/oauth/authorize' || rawNext.startsWith('/oauth/authorize?') ? rawNext : '';
+  const oauthClient = safeNext ? params.get('client') ?? 'MCP host' : '';
+  const oauthRedirectHost = (() => {
+    if (!safeNext) return '';
+    try {
+      const q = new URLSearchParams(safeNext.split('?')[1] ?? '');
+      const ru = q.get('redirect_uri') ?? '';
+      return ru ? new URL(ru).host : '';
+    } catch {
+      return '';
+    }
+  })();
   const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -13,6 +26,29 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
   const [verifyInfo, setVerifyInfo] = useState<{ token: string; email: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const nav = useNavigate();
+
+  async function finishOAuthRedirect(fallbackNext: string) {
+    try {
+      const q = new URLSearchParams(fallbackNext.split('?')[1] ?? '');
+      const scopes = (q.get('scope') ?? 'read').split(/\s+/).filter(Boolean);
+      const auth = await apiFetch<{ redirectTo: string }>('/oauth/authorize', {
+        method: 'POST',
+        json: {
+          client_id: q.get('client_id') ?? '',
+          redirect_uri: q.get('redirect_uri') ?? '',
+          code_challenge: q.get('code_challenge') ?? '',
+          code_challenge_method: q.get('code_challenge_method') ?? 'S256',
+          state: q.get('state') ?? '',
+          resource: q.get('resource') ?? '',
+          scopes,
+          decision: 'allow'
+        }
+      });
+      window.location.assign(auth.redirectTo);
+    } catch {
+      window.location.assign(fallbackNext);
+    }
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +76,12 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
         });
       }
       onAuthed();
-      nav(login.activeOrgId || invite ? '/today' : '/setup');
+      if (login.activeOrgId || invite) {
+        if (safeNext) await finishOAuthRedirect(safeNext);
+        else nav('/today');
+      } else {
+        nav(safeNext ? `/setup?next=${encodeURIComponent(safeNext)}${oauthClient ? `&client=${encodeURIComponent(oauthClient)}` : ''}` : '/setup');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {
@@ -65,10 +106,11 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
           json: { inviteToken: invite }
         });
         onAuthed();
-        nav('/today');
+        if (safeNext) await finishOAuthRedirect(safeNext);
+        else nav('/today');
       } else {
         onAuthed();
-        nav('/setup');
+        nav(safeNext ? `/setup?next=${encodeURIComponent(safeNext)}${oauthClient ? `&client=${encodeURIComponent(oauthClient)}` : ''}` : '/setup');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed');
@@ -88,7 +130,9 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
           {mode === 'login' ? 'Sign in to your workspace' : invite ? 'Accept workspace invitation' : 'Create your SSOC account'}
         </h1>
         <p style={{ color: 'var(--muted)', marginTop: 0, marginBottom: 18 }}>
-          Multi-tenant pre-sales operations &amp; authenticated MCP connector.
+          {safeNext
+            ? `Sign in to connect ${oauthClient}${oauthRedirectHost ? ` (${oauthRedirectHost})` : ''}.`
+            : 'Multi-tenant pre-sales operations & authenticated MCP connector.'}
         </p>
 
         {error && <div className="alert bad" role="alert">{error}</div>}
@@ -118,7 +162,7 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
               <input id="password" type="password" minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
             </div>
             <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 6 }} disabled={loading}>
-              {loading ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
+              {loading ? 'Please wait…' : mode === 'login' ? (safeNext ? 'Sign in & connect' : 'Sign in') : 'Create account'}
             </button>
           </form>
         )}
@@ -203,6 +247,9 @@ export function RecoverPage() {
 }
 
 export function SetupPage({ onComplete }: { onComplete: () => void }) {
+  const [params] = useSearchParams();
+  const rawNext = params.get('next') ?? '';
+  const safeNext = rawNext === '/oauth/authorize' || rawNext.startsWith('/oauth/authorize?') ? rawNext : '';
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [domain, setDomain] = useState('');
@@ -262,9 +309,13 @@ export function SetupPage({ onComplete }: { onComplete: () => void }) {
               {step < 4 ? (
                 <button className="btn btn-primary" onClick={() => setStep(step + 1)}>Continue</button>
               ) : (
-                <button className="btn btn-primary" onClick={() => nav('/today')}>Open Today</button>
+                <button className="btn btn-primary" onClick={() => (safeNext ? window.location.assign(safeNext) : nav('/today'))}>
+                  {safeNext ? 'Continue to authorization' : 'Open Today'}
+                </button>
               )}
-              <button className="btn" onClick={() => nav('/today')}>Skip to workspace</button>
+              <button className="btn" onClick={() => (safeNext ? window.location.assign(safeNext) : nav('/today'))}>
+                {safeNext ? 'Skip to authorization' : 'Skip to workspace'}
+              </button>
             </div>
           </div>
         )}

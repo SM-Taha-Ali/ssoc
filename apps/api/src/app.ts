@@ -194,12 +194,12 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         webPrincipal = null;
       }
       if (!webPrincipal || !webPrincipal.activeOrgId) {
-        res.status(401).send(
-          `<!doctype html><html lang="en"><meta charset="utf-8"><title>Sign in · SSOC</title>` +
-            `<body style="font:14px/1.5 system-ui;padding:40px;max-width:480px;margin:auto;color:#161925">` +
-            `<h1>Sign in required</h1><p>Sign in to your SSOC workspace first, then return to authorize <b>${escapeHtml(client.clientName)}</b>.</p>` +
-            `<a href="${escapeHtml(services.config.baseUrl)}/join">Open SSOC Sign-in</a></body></html>`
-        );
+        const nextUrl = encodeURIComponent(req.originalUrl);
+        const clientParam = encodeURIComponent(client.clientName);
+        const dest = webPrincipal
+          ? `/setup?next=${nextUrl}&client=${clientParam}`
+          : `/join?next=${nextUrl}&client=${clientParam}`;
+        res.redirect(302, `${services.config.baseUrl}${dest}`);
         return;
       }
 
