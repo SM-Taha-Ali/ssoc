@@ -208,7 +208,10 @@ function buildAll() {
     plugins: [
       {
         name: 'ssoc',
-        source: './plugins/ssoc',
+        source: {
+          source: 'local',
+          path: './plugins/ssoc'
+        },
         category: 'Sales',
         policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }
       }
@@ -331,6 +334,55 @@ function buildAll() {
 
 const SECRET_RE = /(sk-[A-Za-z0-9_-]{20,}|mongodb(\+srv)?:\/\/[^/\s]+:[^/\s]+@|JWT_SECRET\s*=|API_KEY\s*=|refresh_token|access_token)/i;
 
+function readZipEntries(zipPath) {
+  const buf = fs.readFileSync(zipPath);
+  // Locate End of Central Directory record (0x06054b50)
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error(`Corrupt ZIP archive (missing EOCD): ${zipPath}`);
+  const count = buf.readUInt16LE(eocdOffset + 10);
+  let pos = buf.readUInt32LE(eocdOffset + 16);
+  const out = new Map();
+  for (let i = 0; i < count; i += 1) {
+    if (buf.readUInt32LE(pos) !== 0x02014b50) throw new Error(`Corrupt central dir in ${zipPath}`);
+    const method = buf.readUInt16LE(pos + 10);
+    const compSize = buf.readUInt32LE(pos + 20);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localOffset = buf.readUInt32LE(pos + 42);
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const raw = buf.subarray(dataStart, dataStart + compSize);
+    const content = method === 8 ? zlib.inflateRawSync(raw) : raw;
+    out.set(name, content);
+  }
+  return out;
+}
+
+function assertHttpsMcpUrl(url, envLabel, contextLabel) {
+  if (typeof url !== 'string' || !url) {
+    throw new Error(`Missing MCP URL in ${contextLabel}`);
+  }
+  if (envLabel === 'production') {
+    if (!url.startsWith('https://')) {
+      throw new Error(`Production MCP URL must use HTTPS in ${contextLabel}: ${url}`);
+    }
+    if (/localhost|127\.0\.0\.1/i.test(url)) {
+      throw new Error(`Production MCP URL must not point to localhost in ${contextLabel}: ${url}`);
+    }
+  }
+}
+
 function validateAll() {
   const mustExist = [
     '.agents/plugins/marketplace.json',
@@ -353,6 +405,16 @@ function validateAll() {
     if (!fs.existsSync(p)) throw new Error(`Missing plugin artifact: ${rel}`);
   }
 
+  // Validate OpenAI Codex marketplace uses documented { source: "local", path } object form
+  const codexMarket = JSON.parse(fs.readFileSync(path.join(ROOT, '.agents/plugins/marketplace.json'), 'utf8'));
+  const codexEntry = codexMarket.plugins?.find((p) => p.name === 'ssoc');
+  if (!codexEntry || codexEntry.source?.source !== 'local' || codexEntry.source?.path !== './plugins/ssoc') {
+    throw new Error('OpenAI marketplace.json must use source: { source: "local", path: "./plugins/ssoc" }');
+  }
+
+  const pubManifest = JSON.parse(fs.readFileSync(path.join(PUBLIC_OUT, 'manifest.json'), 'utf8'));
+  assertHttpsMcpUrl(pubManifest.mcpUrl, pubManifest.env, 'public/plugins/manifest.json');
+
   // Verify zero secrets, zero .env, and valid JSON in generated plugin dirs
   const scan = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -368,16 +430,74 @@ function validateAll() {
   };
   scan(PLUGINS_OUT);
 
-  // Verify all 9 skills exist in each host plugin
-  for (const host of ['ssoc', 'ssoc-claude', 'ssoc-antigravity']) {
+  // Deep-verify ACTUAL generated ZIP archive contents (all 9 skills + manifest + bundled remote MCP URL + zero secrets)
+  const zipChecks = [
+    {
+      file: 'ssoc-codex.zip',
+      prefix: 'ssoc',
+      manifest: '.codex-plugin/plugin.json',
+      mcpFile: '.mcp.json',
+      extractUrl: (j) => j.mcpServers?.ssoc?.url
+    },
+    {
+      file: 'ssoc-claude.zip',
+      prefix: 'ssoc-claude',
+      manifest: '.claude-plugin/plugin.json',
+      mcpFile: '.mcp.json',
+      extractUrl: (j) => j.mcpServers?.ssoc?.url
+    },
+    {
+      file: 'ssoc-antigravity.zip',
+      prefix: 'ssoc-antigravity',
+      manifest: 'plugin.json',
+      mcpFile: 'mcp_config.json',
+      extractUrl: (j) => j.mcpServers?.ssoc?.serverUrl
+    }
+  ];
+
+  for (const chk of zipChecks) {
+    const entries = readZipEntries(path.join(PUBLIC_OUT, chk.file));
+    for (const name of entries.keys()) {
+      if (/(^|\/)\.env/.test(name)) throw new Error(`Forbidden .env inside ${chk.file}: ${name}`);
+    }
+    const manifestBytes = entries.get(`${chk.prefix}/${chk.manifest}`);
+    if (!manifestBytes) throw new Error(`Missing manifest ${chk.prefix}/${chk.manifest} inside ${chk.file}`);
+    JSON.parse(manifestBytes.toString('utf8'));
+
+    const mcpBytes = entries.get(`${chk.prefix}/${chk.mcpFile}`);
+    if (!mcpBytes) throw new Error(`Missing MCP config ${chk.prefix}/${chk.mcpFile} inside ${chk.file}`);
+    const mcpJson = JSON.parse(mcpBytes.toString('utf8'));
+    const bundledUrl = chk.extractUrl(mcpJson);
+    assertHttpsMcpUrl(bundledUrl, pubManifest.env, `${chk.file}:${chk.mcpFile}`);
+    if (bundledUrl !== pubManifest.mcpUrl) {
+      throw new Error(`MCP URL mismatch in ${chk.file}: expected ${pubManifest.mcpUrl}, got ${bundledUrl}`);
+    }
+
     for (const s of SKILL_NAMES) {
-      const p = path.join(PLUGINS_OUT, host, 'skills', s, 'SKILL.md');
-      if (!fs.existsSync(p)) throw new Error(`Missing ${s}/SKILL.md in plugin ${host}`);
+      if (!entries.has(`${chk.prefix}/skills/${s}/SKILL.md`)) {
+        throw new Error(`Missing skill ${s} inside ${chk.file}`);
+      }
     }
   }
 
-  const pubManifest = JSON.parse(fs.readFileSync(path.join(PUBLIC_OUT, 'manifest.json'), 'utf8'));
-  console.log(`Validated all plugin manifests, ${SKILL_NAMES.length} skills × 3 hosts, and 4 ZIP bundles (${pubManifest.env} → ${pubManifest.mcpUrl}).`);
+  // Verify skills-only fallback archive contains all 9 skills
+  const fallbackEntries = readZipEntries(path.join(PUBLIC_OUT, 'ssoc-skills-bundle.zip'));
+  for (const s of SKILL_NAMES) {
+    if (!fallbackEntries.has(`ssoc-skills/${s}/SKILL.md`)) {
+      throw new Error(`Missing skill ${s} inside ssoc-skills-bundle.zip`);
+    }
+  }
+
+  // Also verify dist-plugins-repo if present
+  if (fs.existsSync(DIST_REPO_OUT)) {
+    for (const rel of ['.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json', 'plugin.json', 'mcp_config.json', 'VERSION', 'CHANGELOG.md']) {
+      if (!fs.existsSync(path.join(DIST_REPO_OUT, rel))) {
+        throw new Error(`Missing ${rel} in dist-plugins-repo`);
+      }
+    }
+  }
+
+  console.log(`Deep-validated 4 ZIP archives (all 9 skills + manifests + bundled ${pubManifest.env} MCP URL ${pubManifest.mcpUrl}) and zero secrets.`);
 }
 
 const mode = process.argv[2] ?? 'build';

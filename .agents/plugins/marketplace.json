@@ -6,7 +6,10 @@
   "plugins": [
     {
       "name": "ssoc",
-      "source": "./plugins/ssoc",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ssoc"
+      },
       "category": "Sales",
       "policy": {
         "installation": "AVAILABLE",
