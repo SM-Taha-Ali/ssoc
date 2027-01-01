@@ -1,20 +1,45 @@
 {
   "version": 2,
   "buildCommand": "npm run build",
-  "outputDirectory": "client/dist",
+  "outputDirectory": "apps/web/dist",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "packages/contracts/spec/**"
+    }
+  },
   "crons": [
     {
-      "path": "/api/cron/daily-scan",
-      "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/daily-maintenance",
-      "schedule": "0 9 * * *"
+      "path": "/api/cron/maintenance",
+      "schedule": "0 6 * * *"
     }
   ],
   "rewrites": [
     {
+      "source": "/.well-known/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/oauth/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/mcp/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/v2/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
       "source": "/api/(.*)",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/health",
       "destination": "/api/index.js"
     },
     {

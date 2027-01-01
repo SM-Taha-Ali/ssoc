@@ -1,0 +1,11 @@
+---
+description: Investigate a sales market, choose a segment, compare geographies or produce a traceable weekly QuminAI market memo. Use before launching or expanding a campaign, not for routine single-company research.
+name: ssoc-market
+---
+
+Start with ssoc_context and ssoc_metrics. A campaign area may be approved for research only. Use native deep research if available. Otherwise run the same source protocol using web tools. Never imply one mode was used when it was not.
+1. Frame one falsifiable question for the next 30 days. Specify country, segment, buyer role, purchase route, workflow, evidence threshold, economics and what would reverse the recommendation. Keep service buyers separate from subcontracting partners.
+2. Search in parallel conceptually across national statistics, primary company pages and dated buyer requests. Use local language terms and explicit disqualifiers, then search for incumbents, in-house solutions, exclusions and contrary signals. Capture actual queries, date, route and sample method. Do not bypass platform restrictions. Count unique buyers, never search hits. Do not infer buyer location from search words.
+3. Record each number with source URL, publication and observation dates, reference period, geography, unit, denominator, sample if disclosed and limitation. Mark missing fields unknown. For contested figures seek a second independent source. Prefer original reports. Never combine different definitions of AI uptake into a ranking. Sector population is context, never a pipeline forecast.
+4. Review a fixed consecutive sample per cell. Log raw, duplicates, unknown, rejected with reason, eligible, active buying signals, route and minutes. Trace the economic buyer and real need. Distinguish purchasing from reselling. Measure cost of qualification and next permitted action. Include one example that disproves the thesis. Use no private contact enrichment without authority.
+5. Save ssoc_study with buyer evidence and counterevidence. Propose ssoc_campaign_plan only with owner review. Give a decision, confidence limits, fastest next test, cost cap, stop rule and revisit date. An empty sample means insufficient evidence. Never invent customer budgets, purchasing intent or benchmark conversion.

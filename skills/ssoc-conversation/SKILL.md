@@ -1,0 +1,8 @@
+---
+description: Process SSOC buyer replies, objections, due follow-ups, opt-outs, meeting requests, calendar changes and call preparation.
+name: ssoc-conversation
+---
+
+Resolve member via ssoc_context. Inspect thread and sender. Use ssoc_inbound with original provider ID before preparing a response. Pause pending outbound on any inbound. Stop = suppress across org within scope, no confirmation marketing. Bounce = hold. Away = defer until stated return. Ambiguous = investigate. Decline = lost. Genuine interest = engaged. Auto-responses never count as positive.
+For permitted direct sequences, Day 1 verified send, Day 4 a new useful observation, Day 8 relevant verified proof or skip, Day 15 close politely. Day 16 dormant after checking replies. Weekends or leave must not compress attempts. Skip missed steps. Stop earlier on channel limit. Follow buyer dates and marketplace rules instead of generic cadence. New information or inbound required to revive dormant. Never recontact suppressed recipients. Unsent drafts get an internal reminder only. Write ssoc_action and route actual drafts to ssoc-outreach.
+Answer the question first. For cost ask one scope question and offer only approved terms. Existing software means explore one integration gap. A request to talk is not a booking. Check both time zones and availability, suggest two real slots, obtain mutual confirmation and authorized calendar grant. Recheck conflicts and event identity before create/update. Store ssoc_meeting with provider reference. A calendar invite is an external action. If calendar disconnected keep proposed. For missed calls offer one reschedule. For held calls log agreed facts, unresolved assumptions, next owner/date and evidence. Propose a small paid scope when appropriate.
