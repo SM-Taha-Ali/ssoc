@@ -134,7 +134,7 @@ export function TodayPage() {
             {data.onboarding.steps.map((step) => {
               const to =
                 step.id === 'connect_agent' ? '/settings?tab=agents' :
-                step.id === 'org_profile' ? '/settings?tab=organization' :
+                step.id === 'org_profile' ? '/context' :
                 step.id === 'market_research' || step.id === 'approve_campaign' ? '/research' :
                 '/settings?tab=agents';
               return (

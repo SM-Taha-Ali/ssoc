@@ -198,8 +198,22 @@ Input  `playbook:id knownVersion?:str clientVersion?:str`
 Result  `id:id skill:str title:str version:str release:str changed:bool digest:str content?:str dependencies:*id changelog:*str compatibility:object`
 
 ### ssoc_config_propose · research
-Propose organization configuration changes (positioning, services, target industries, ICPs, markets, pricing, exclusions, proof library, rules, capacity, channels) for owner review. Cannot disable simulation mode, expand permissions, or bypass approvals.
+Propose organization configuration changes (positioning, services, target industries, ICPs, markets, pricing, exclusions, proof library, rules, capacity, channels) for owner review, or save a resumable onboarding draft. Cannot disable simulation mode, expand permissions, or bypass approvals.
 
-Input  `summary rationale questions:*str sources:*proof changes:object playbookVersion?:str`
+Input  `summary rationale questions:*str sources:*proof changes:object playbookVersion?:str mode?:proposal|draft`
 
 Result  `reviewId:id`
+
+### ssoc_business_context · read
+Retrieve approved persistent Business Context sections on demand, including epistemic status tags, onboarding draft notes, independent readiness states, and observed commercial learnings.
+
+Input  `sections?:*str includeLearnings?:bool includeDraft?:bool`
+
+Result  `version:int status summary readiness sections:object fieldMeta?:object draftNotes?:object learnings?:*object`
+
+### ssoc_learning · work
+Record an observed commercial learning separately from approved business context facts. Never rewrites confirmed objectives, pricing boundaries, exclusions, or permissions.
+
+Input  `observation impact campaignId?:id dealId?:id evidenceRef?:str playbookVersion?:str recommendUpdate?:bool`
+
+Result  `id:id`

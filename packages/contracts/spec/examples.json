@@ -397,6 +397,25 @@
           "prohibitedIndustries": ["Gambling"]
         }
       }
+    },
+    {
+      "name": "ssoc_business_context",
+      "arguments": {
+        "sections": ["identity", "offers"],
+        "includeLearnings": true,
+        "includeDraft": true
+      }
+    },
+    {
+      "name": "ssoc_learning",
+      "arguments": {
+        "requestKey": "ex_learn_01",
+        "expectedVersion": 0,
+        "observation": "Public briefs requesting synthetic acceptance tests replied more reliably.",
+        "impact": "Prioritize walkthrough proof for pilot proposals.",
+        "playbookVersion": "daily-operations@1.2.0",
+        "recommendUpdate": true
+      }
     }
   ]
 }

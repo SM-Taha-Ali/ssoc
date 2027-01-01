@@ -41,7 +41,14 @@ import {
   requireActiveMember,
   requireOrg
 } from './audit.js';
-import { assertAllowedProposalKeys, computeOnboardingReadiness } from './onboarding.js';
+import {
+  assertAllowedProposalKeys,
+  buildBusinessContextSummary,
+  computeBusinessContextMissing,
+  computeOnboardingReadiness,
+  extractBusinessContextSections,
+  getBusinessContextStatus
+} from './onboarding.js';
 import type { Principal, ServiceConfig, ToolCallEnvelope } from './types.js';
 
 const PAGE_SIZE = 25;
@@ -400,6 +407,10 @@ export class ToolService {
         return this.handlePlaybook(args, principal, traceId, now);
       case 'ssoc_config_propose':
         return this.handleConfigPropose(args, principal, org, member, traceId, now);
+      case 'ssoc_business_context':
+        return this.handleBusinessContext(args, org, member, traceId, now);
+      case 'ssoc_learning':
+        return this.handleLearning(args, principal, org, member, traceId, now);
       default:
         throw new DomainError('NOT_FOUND', `Unhandled tool: ${toolName}`);
     }
@@ -487,8 +498,9 @@ export class ToolService {
     now: Date
   ) {
     const localDate = formatDateInZone(now, member.zone);
-    const [campaigns, freshRows, activeRun, coverActive, capData, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount] = await Promise.all([
+    const [campaigns, totalCampaigns, freshRows, activeRun, coverActive, capData, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, learningsCount] = await Promise.all([
       this.storage.campaigns.find({ orgId: org._id, active: true }).sort({ createdAt: 1 }).toArray(),
+      this.storage.campaigns.countDocuments({ orgId: org._id }),
       this.storage.freshness.find({ orgId: org._id }).toArray(),
       this.storage.runs.findOne({ orgId: org._id, memberId: member._id, day: localDate }),
       this.storage.coverages.findOne({
@@ -503,16 +515,21 @@ export class ToolService {
       this.storage.studies.countDocuments({ orgId: org._id }),
       this.storage.configProposals.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
       this.storage.campaignPlans.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
-      this.storage.runs.countDocuments({ orgId: org._id })
+      this.storage.runs.countDocuments({ orgId: org._id }),
+      this.storage.commercialLearnings.countDocuments({ orgId: org._id })
     ]);
     const onboarding = computeOnboardingReadiness(org, {
       connectedAgents,
       studies: studiesCount,
       activeCampaigns: campaigns.length,
+      totalCampaigns,
       pendingConfigProposals,
       pendingCampaignPlans,
-      runs: runsCount
+      runs: runsCount,
+      learnings: learningsCount,
+      activeRunToday: Boolean(activeRun && activeRun.status === 'running')
     });
+    const businessContext = buildBusinessContextSummary(org, learningsCount);
     const bundle = this.getIntelligence();
     const inboxFresh = freshRows.find((f) => f.source === 'inbox');
     const calFresh = freshRows.find((f) => f.source === 'calendar');
@@ -567,7 +584,8 @@ export class ToolService {
         hostDispatchEnabled: principal.dispatchEnabled,
         verifiedSenders: member.senderBindings.filter((s) => s.verified).length
       },
-      onboarding
+      onboarding,
+      businessContext
     };
     if (principal.clientId) out.hostClient = principal.clientId;
     if (activeRun) {
@@ -1403,6 +1421,7 @@ export class ToolService {
       allowSafeUrl(s.url);
     }
 
+    const mode = (args.mode as 'proposal' | 'draft' | undefined) ?? 'proposal';
     const { result } = await this.storage.runIdempotent({
       orgId: org._id,
       memberId: member._id,
@@ -1410,6 +1429,43 @@ export class ToolService {
       requestKey: args.requestKey as string,
       payload: args,
       fn: async (session) => {
+        if (mode === 'draft') {
+          const existingBc = org.businessContext ?? {};
+          const incomingDraft = (changes.draftNotes as { answered?: Record<string, string>; openQuestions?: string[] } | undefined) ?? {
+            answered: {},
+            openQuestions: (args.questions as string[]) ?? []
+          };
+          const mergedDraft = {
+            answered: { ...(existingBc.draftNotes?.answered ?? {}), ...(incomingDraft.answered ?? {}) },
+            openQuestions: incomingDraft.openQuestions ?? (args.questions as string[]) ?? [],
+            updatedAt: iso(now)
+          };
+          const isApproved = getBusinessContextStatus(org) === 'approved';
+          await this.storage.organizations.updateOne(
+            { _id: org._id },
+            {
+              $set: {
+                'businessContext.draftNotes': mergedDraft,
+                ...(!isApproved ? { businessContextStatus: 'draft' } : {}),
+                updatedAt: now
+              }
+            },
+            { session }
+          );
+          await appendEventAndOutbox(this.storage, session, {
+            orgId: org._id,
+            entityType: 'business_context',
+            entityId: org._id,
+            type: 'business_context.draft_saved',
+            actorMemberId: member._id,
+            actorRole: member.role,
+            source: principal.source,
+            summary: `Saved onboarding draft: ${String(args.summary).slice(0, 120)}`,
+            revision: org.version,
+            at: now
+          });
+          return { id: org._id, version: Math.max(1, org.businessContextVersion ?? 1), outcome: 'created', reviewId: org._id };
+        }
         const id = newId('cfg');
         await this.storage.configProposals.insertOne(
           {
@@ -1442,6 +1498,128 @@ export class ToolService {
           at: now
         });
         return { id, version: 1, outcome: 'created', reviewId: id };
+      }
+    });
+    return { traceId, asOf: iso(now), ...result };
+  }
+
+  private async handleBusinessContext(
+    args: Record<string, unknown>,
+    org: OrganizationDoc,
+    member: MembershipDoc,
+    traceId: string,
+    now: Date
+  ) {
+    const requested = args.sections as string[] | undefined;
+    const includeLearnings = Boolean(args.includeLearnings);
+    const includeDraft = Boolean(args.includeDraft);
+    const localDate = formatDateInZone(now, member.zone);
+
+    const [activeCampaigns, totalCampaigns, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRun, learnings] = await Promise.all([
+      this.storage.campaigns.countDocuments({ orgId: org._id, active: true }),
+      this.storage.campaigns.countDocuments({ orgId: org._id }),
+      this.storage.oauthTokens.countDocuments({ orgId: org._id, revokedAt: { $exists: false } }),
+      this.storage.studies.countDocuments({ orgId: org._id }),
+      this.storage.configProposals.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
+      this.storage.campaignPlans.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
+      this.storage.runs.countDocuments({ orgId: org._id }),
+      this.storage.runs.findOne({ orgId: org._id, memberId: member._id, day: localDate }),
+      includeLearnings
+        ? this.storage.commercialLearnings.find({ orgId: org._id }).sort({ createdAt: -1 }).limit(30).toArray()
+        : Promise.resolve([])
+    ]);
+    const summaryObj = buildBusinessContextSummary(org, learnings.length);
+    const onboarding = computeOnboardingReadiness(org, {
+      connectedAgents,
+      studies: studiesCount,
+      activeCampaigns,
+      totalCampaigns,
+      pendingConfigProposals,
+      pendingCampaignPlans,
+      runs: runsCount,
+      learnings: learnings.length,
+      activeRunToday: Boolean(activeRun && activeRun.status === 'running')
+    });
+    const out: Record<string, unknown> = {
+      traceId,
+      asOf: iso(now),
+      version: summaryObj.version,
+      status: summaryObj.status,
+      ...(summaryObj.updatedAt ? { updatedAt: summaryObj.updatedAt } : {}),
+      summary: summaryObj.summary,
+      readiness: onboarding.readiness,
+      sections: extractBusinessContextSections(org, requested),
+      fieldMeta: org.businessContext?.fieldMeta ?? {},
+      missing: computeBusinessContextMissing(org)
+    };
+    if (includeDraft && org.businessContext?.draftNotes) {
+      out.draftNotes = org.businessContext.draftNotes;
+    }
+    if (includeLearnings) {
+      out.learnings = learnings.map((l) => ({
+        id: l._id,
+        observation: l.observation,
+        impact: l.impact,
+        campaignId: l.campaignId,
+        dealId: l.dealId,
+        evidenceRef: l.evidenceRef,
+        playbookVersion: l.playbookVersion,
+        status: l.status,
+        createdAt: iso(l.createdAt)
+      }));
+    }
+    return out;
+  }
+
+  private async handleLearning(
+    args: Record<string, unknown>,
+    principal: Principal,
+    org: OrganizationDoc,
+    member: MembershipDoc,
+    traceId: string,
+    now: Date
+  ) {
+    if ((args.expectedVersion as number) !== 0) {
+      throw new DomainError('INVALID_INPUT', 'ssoc_learning creates a new record; expectedVersion must be 0');
+    }
+    const { result } = await this.storage.runIdempotent({
+      orgId: org._id,
+      memberId: member._id,
+      tool: 'ssoc_learning',
+      requestKey: args.requestKey as string,
+      payload: args,
+      fn: async (session) => {
+        const id = newId('lrn');
+        const status = args.recommendUpdate ? 'recommended_update' : 'recorded';
+        await this.storage.commercialLearnings.insertOne(
+          {
+            _id: id,
+            orgId: org._id,
+            campaignId: args.campaignId as string | undefined,
+            dealId: args.dealId as string | undefined,
+            playbookVersion: args.playbookVersion as string | undefined,
+            observation: args.observation as string,
+            impact: args.impact as string,
+            evidenceRef: args.evidenceRef as string | undefined,
+            status,
+            createdByMemberId: member._id,
+            createdAt: now
+          },
+          { session }
+        );
+        await appendEventAndOutbox(this.storage, session, {
+          orgId: org._id,
+          entityType: 'commercial_learning',
+          entityId: id,
+          type: `learning.${status}`,
+          actorMemberId: member._id,
+          actorRole: member.role,
+          source: principal.source,
+          summary: `Recorded learning: ${String(args.observation).slice(0, 120)}`,
+          revision: 1,
+          at: now
+        });
+        return { id, status };
       }
     });
     return { traceId, asOf: iso(now), ...result };

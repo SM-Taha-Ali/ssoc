@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Sun, Mail, Columns3, Search, Calendar, BarChart3, Settings, Bell, Bookmark, ChevronDown, LogOut, ArrowLeft
+  Sun, Mail, Columns3, Search, Calendar, BarChart3, Settings, Bell, Bookmark, ChevronDown, LogOut, ArrowLeft, Briefcase
 } from 'lucide-react';
 import { apiFetch, initials } from './api';
 
@@ -66,7 +66,9 @@ export function Shell({ me, onSwitchWorkspace, onLogout }: {
       ? 'Opportunity'
       : rootSegment === 'companies'
         ? 'Company'
-        : rootSegment.charAt(0).toUpperCase() + rootSegment.slice(1);
+        : rootSegment === 'context'
+          ? 'Business Context'
+          : rootSegment.charAt(0).toUpperCase() + rootSegment.slice(1);
   const isSubPage = rootSegment === 'activity' || rootSegment === 'deals' || rootSegment === 'companies' || parts[1] === 'reviews';
   const parentRoute =
     rootSegment === 'deals' || rootSegment === 'companies'
@@ -146,6 +148,9 @@ export function Shell({ me, onSwitchWorkspace, onLogout }: {
         </NavLink>
         <NavLink to="/research" aria-label="Research" title="Research" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><Search size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Research</span></span>
+        </NavLink>
+        <NavLink to="/context" aria-label="Business Context" title="Business Context" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          <span className="nav-left"><Briefcase size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Context</span></span>
         </NavLink>
         <NavLink to="/calendar" aria-label="Calendar" title="Calendar" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><Calendar size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Calendar</span></span>

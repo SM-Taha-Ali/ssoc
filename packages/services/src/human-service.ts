@@ -8,7 +8,7 @@ import {
 } from '@ssoc/domain';
 import type { Storage } from '@ssoc/storage';
 import { appendEventAndOutbox, newId, requireOrg } from './audit.js';
-import { ALLOWED_CONFIG_PROPOSAL_KEYS } from './onboarding.js';
+import { ALLOWED_CONFIG_PROPOSAL_KEYS, buildBusinessContextPatch, buildContextSnapshot } from './onboarding.js';
 import type { ServiceConfig, WebSessionPrincipal } from './types.js';
 
 /**
@@ -856,16 +856,47 @@ export class HumanService {
         }
         const org = await requireOrg(this.storage, orgId, session);
         const nextPolicyVersion = `pol_v${org.version + 1}`;
+        const nextCtxVersion = (org.businessContextVersion ?? 0) + 1;
+        const { mongoSet, changedSections } = buildBusinessContextPatch(
+          org,
+          patch,
+          'ai_recommended',
+          now.toISOString()
+        );
+        // Clear completed draftNotes when an AI proposal is approved
+        const bc = mongoSet.businessContext as Record<string, unknown>;
+        if (!('draftNotes' in patch)) {
+          delete bc.draftNotes;
+        }
+        const merged = { ...org, ...mongoSet, businessContext: bc } as typeof org;
         await this.storage.organizations.updateOne(
           { _id: org._id },
           {
             $set: {
-              ...patch,
+              ...mongoSet,
               policyVersion: nextPolicyVersion,
+              businessContextVersion: nextCtxVersion,
+              businessContextStatus: 'approved',
+              businessContextUpdatedAt: now,
               onboardingCompletedAt: org.onboardingCompletedAt ?? now,
               updatedAt: now
             },
             $inc: { version: 1 }
+          },
+          { session }
+        );
+        await this.storage.businessContextVersions.insertOne(
+          {
+            _id: newId('bcv'),
+            orgId,
+            version: nextCtxVersion,
+            summary: prop.summary,
+            changedSections,
+            snapshot: buildContextSnapshot(merged),
+            source: 'mcp_proposal',
+            proposalId: prop._id,
+            actorMemberId: memberId,
+            createdAt: now
           },
           { session }
         );
@@ -898,7 +929,7 @@ export class HumanService {
           revision: prop.version + 1,
           at: now
         });
-        return { proposalId: prop._id, status, appliedKeys: requested, policyVersion: nextPolicyVersion };
+        return { proposalId: prop._id, status, appliedKeys: requested, policyVersion: nextPolicyVersion, businessContextVersion: nextCtxVersion };
       }
     });
     return result;

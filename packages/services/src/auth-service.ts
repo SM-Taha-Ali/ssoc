@@ -12,6 +12,7 @@ import {
 } from '@ssoc/domain';
 import { isDuplicateKeyError, type Storage, type MembershipDoc, type OrganizationDoc } from '@ssoc/storage';
 import { appendEventAndOutbox, newId, requireActiveMember, requireOrg } from './audit.js';
+import { buildBusinessContextPatch, buildContextSnapshot, isOrgProfileConfigured } from './onboarding.js';
 import type { ServiceConfig, WebSessionPrincipal } from './types.js';
 
 export class AuthService {
@@ -778,48 +779,55 @@ export class AuthService {
 
   async updateOrgPolicy(
     principal: WebSessionPrincipal,
-    patch: Partial<{
-      name: string;
-      website: string;
-      positioning: string;
-      services: Array<{ name: string; description: string; pricingGuidance?: string; typicalHours?: number; exclusions?: string }>;
-      icps: string[];
-      pricingNotes: string;
-      timezone: string;
-      rules: string[];
-      allowedSectors: string[];
-      prohibitedIndustries: string[];
-      allowedTerritories: string[];
-      maxProjectHours: number;
-      dailyCapacityMinutes: number;
-      maxActiveDeals: number;
-      maxNewDecisions: number;
-      maxOutboundReviews: number;
-      holidays: string[];
-      simulationMode: boolean;
-      permittedChannels: string[];
-      profile: string;
-      proofLibrary: string[];
-    }>
+    patch: Record<string, unknown>
   ) {
     if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
       throw new DomainError('FORBIDDEN', 'Only owners can update organization policy');
     }
-    if (patch.timezone) assertValidZone(patch.timezone);
+    if (typeof patch.timezone === 'string') assertValidZone(patch.timezone);
     const now = this.now();
     const org = await requireOrg(this.storage, principal.activeOrgId);
     const nextPolicyVersion = `pol_v${org.version + 1}`;
+    const { mongoSet, changedSections } = buildBusinessContextPatch(org, patch, 'owner_confirmed', now.toISOString());
+    // Allow direct owner-only top-level settings that live outside AI proposal whitelist
+    for (const k of ['name', 'timezone', 'holidays', 'simulationMode'] as const) {
+      if (k in patch) mongoSet[k] = patch[k];
+    }
+    const merged = { ...org, ...mongoSet, businessContext: mongoSet.businessContext } as OrganizationDoc;
+    const isNowConfigured = isOrgProfileConfigured(merged);
+    const nextCtxVersion = (org.businessContextVersion ?? 0) + (changedSections.length > 0 ? 1 : 0);
+
     await this.storage.organizations.updateOne(
       { _id: org._id },
       {
         $set: {
-          ...patch,
+          ...mongoSet,
           policyVersion: nextPolicyVersion,
+          ...(changedSections.length > 0
+            ? {
+                businessContextVersion: Math.max(1, nextCtxVersion),
+                businessContextUpdatedAt: now,
+                ...(isNowConfigured ? { businessContextStatus: 'approved', onboardingCompletedAt: org.onboardingCompletedAt ?? now } : {})
+              }
+            : {}),
           updatedAt: now
         },
         $inc: { version: 1 }
       }
     );
+    if (changedSections.length > 0 && isNowConfigured) {
+      await this.storage.businessContextVersions.insertOne({
+        _id: newId('bcv'),
+        orgId: org._id,
+        version: Math.max(1, nextCtxVersion),
+        summary: `Owner updated: ${changedSections.join(', ')}`,
+        changedSections,
+        snapshot: buildContextSnapshot(merged),
+        source: 'web',
+        actorMemberId: principal.memberId,
+        createdAt: now
+      });
+    }
     await appendEventAndOutbox(this.storage, undefined, {
       orgId: org._id,
       entityType: 'organization',
@@ -832,7 +840,12 @@ export class AuthService {
       revision: org.version + 1,
       at: now
     });
-    return { orgId: org._id, policyVersion: nextPolicyVersion, version: org.version + 1 };
+    return {
+      orgId: org._id,
+      policyVersion: nextPolicyVersion,
+      businessContextVersion: Math.max(org.businessContextVersion ?? 0, changedSections.length > 0 ? Math.max(1, nextCtxVersion) : 0),
+      version: org.version + 1
+    };
   }
 
   async recordHostCapability(

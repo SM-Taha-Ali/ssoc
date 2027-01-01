@@ -34,6 +34,66 @@ export interface ServiceOfferDoc {
   exclusions?: string;
 }
 
+export type EpistemicStatus =
+  | 'owner_confirmed'
+  | 'verified_evidence'
+  | 'ai_recommended'
+  | 'assumption'
+  | 'unknown';
+
+export interface FieldMetaEntry {
+  status: EpistemicStatus;
+  note?: string;
+  source?: string;
+  updatedAt?: string;
+}
+
+export interface BusinessContextDetails {
+  executiveSummary?: string;
+  objectives?: string[];
+  coreCapabilities?: string[];
+  differentiation?: string;
+  deliveryConstraints?: string;
+  riskAppetite?: 'conservative' | 'balanced' | 'growth';
+  salesPreferences?: string;
+  strategicPriorities?: string[];
+  explicitlyNoExclusions?: boolean;
+  explicitlyNoProof?: boolean;
+  fieldMeta?: Record<string, FieldMetaEntry>;
+  draftNotes?: {
+    answered: Record<string, string>;
+    openQuestions: string[];
+    updatedAt: string;
+  };
+}
+
+export interface BusinessContextVersionDoc {
+  _id: string;
+  orgId: string;
+  version: number;
+  summary: string;
+  changedSections: string[];
+  snapshot: Record<string, unknown>;
+  source: 'web' | 'mcp_proposal';
+  proposalId?: string;
+  actorMemberId: string;
+  createdAt: Date;
+}
+
+export interface CommercialLearningDoc {
+  _id: string;
+  orgId: string;
+  campaignId?: string;
+  dealId?: string;
+  playbookVersion?: string;
+  observation: string;
+  impact: string;
+  evidenceRef?: string;
+  status: 'recorded' | 'recommended_update' | 'dismissed';
+  createdByMemberId: string;
+  createdAt: Date;
+}
+
 export interface OrganizationDoc {
   _id: string;
   slug: string;
@@ -47,6 +107,10 @@ export interface OrganizationDoc {
   icps?: string[];
   pricingNotes?: string;
   onboardingCompletedAt?: Date;
+  businessContextVersion?: number;
+  businessContextStatus?: 'unconfigured' | 'draft' | 'approved';
+  businessContextUpdatedAt?: Date;
+  businessContext?: BusinessContextDetails;
   timezone: string;
   policyVersion: string;
   rules: string[];
@@ -725,6 +789,8 @@ export class Storage {
   get studies(): Collection<StudyDoc> { return this.db.collection('studies'); }
   get campaignPlans(): Collection<CampaignPlanDoc> { return this.db.collection('campaign_plans'); }
   get configProposals(): Collection<ConfigProposalDoc> { return this.db.collection('config_proposals'); }
+  get businessContextVersions(): Collection<BusinessContextVersionDoc> { return this.db.collection('business_context_versions'); }
+  get commercialLearnings(): Collection<CommercialLearningDoc> { return this.db.collection('commercial_learnings'); }
   get companies(): Collection<CompanyDoc> { return this.db.collection('companies'); }
   get contacts(): Collection<ContactDoc> { return this.db.collection('contacts'); }
   get evidence(): Collection<EvidenceDoc> { return this.db.collection('evidence'); }
@@ -797,7 +863,9 @@ export class Storage {
         { unique: true }
       ),
       this.freshness.createIndex({ orgId: 1, source: 1 }, { unique: true }),
-      this.configProposals.createIndex({ orgId: 1, status: 1, createdAt: -1 })
+      this.configProposals.createIndex({ orgId: 1, status: 1, createdAt: -1 }),
+      this.businessContextVersions.createIndex({ orgId: 1, version: -1 }, { unique: true }),
+      this.commercialLearnings.createIndex({ orgId: 1, createdAt: -1 })
     ]);
   }
 

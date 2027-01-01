@@ -4,7 +4,10 @@ import cookieParser from 'cookie-parser';
 import { ALL_SCOPES, compareSemver, intelligenceBundle, type ToolScope } from '@ssoc/contracts';
 import { DomainError, formatDateInZone, sumMoneyByCurrency } from '@ssoc/domain';
 import {
+  buildBusinessContextSummary,
+  computeBusinessContextMissing,
   computeOnboardingReadiness,
+  extractBusinessContextSections,
   newId,
   type SsocServices,
   type WebSessionPrincipal,
@@ -758,23 +761,27 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(12).toArray(),
         services.storage.freshness.find({ orgId: p.orgId }).toArray()
       ]);
-      const [org, connectedAgents, studiesCount, activeCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount] = await Promise.all([
+      const [org, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRunToday] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
         services.storage.studies.countDocuments({ orgId: p.orgId }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId }),
         services.storage.configProposals.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
         services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
-        services.storage.runs.countDocuments({ orgId: p.orgId })
+        services.storage.runs.countDocuments({ orgId: p.orgId }),
+        services.storage.runs.findOne({ orgId: p.orgId, memberId: p.memberId, day })
       ]);
       const onboarding = org
         ? computeOnboardingReadiness(org, {
             connectedAgents,
             studies: studiesCount,
             activeCampaigns,
+            totalCampaigns,
             pendingConfigProposals,
             pendingCampaignPlans,
-            runs: runsCount
+            runs: runsCount,
+            activeRunToday: Boolean(activeRunToday && activeRunToday.status === 'running')
           })
         : undefined;
       const dealIds = [
@@ -1101,7 +1108,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireSession,
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
-      const [org, members, invitations, tokens, clients, capabilities, coverages, configProposals, studiesCount, activeCampaigns, pendingCampaignPlans, runsCount] = await Promise.all([
+      const [org, members, invitations, tokens, clients, capabilities, coverages, configProposals, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.memberships.find({ orgId: p.orgId }).toArray(),
         services.storage.invitations.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
@@ -1116,6 +1123,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.configProposals.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
         services.storage.studies.countDocuments({ orgId: p.orgId }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId }),
         services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
         services.storage.runs.countDocuments({ orgId: p.orgId })
       ]);
@@ -1126,6 +1134,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
             connectedAgents,
             studies: studiesCount,
             activeCampaigns,
+            totalCampaigns,
             pendingConfigProposals,
             pendingCampaignPlans,
             runs: runsCount
@@ -1213,6 +1222,55 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         grants,
         capabilities,
         coverages
+      });
+    })
+  );
+
+  app.get(
+    '/v2/business-context',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const day = formatDateInZone(new Date(), p.zone);
+      const [org, proposals, versions, learnings, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount, activeRun] = await Promise.all([
+        services.storage.organizations.findOne({ _id: p.orgId }),
+        services.storage.configProposals.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
+        services.storage.businessContextVersions.find({ orgId: p.orgId }).sort({ version: -1 }).limit(25).toArray(),
+        services.storage.commercialLearnings.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
+        services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
+        services.storage.studies.countDocuments({ orgId: p.orgId }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
+        services.storage.campaigns.countDocuments({ orgId: p.orgId }),
+        services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
+        services.storage.runs.countDocuments({ orgId: p.orgId }),
+        services.storage.runs.findOne({ orgId: p.orgId, memberId: p.memberId, day })
+      ]);
+      if (!org) throw new DomainError('NOT_FOUND', 'Workspace not found');
+      const pendingConfigProposals = proposals.filter((x) => x.status === 'pending_owner_review').length;
+      const summary = buildBusinessContextSummary(org, learnings.length);
+      const onboarding = computeOnboardingReadiness(org, {
+        connectedAgents,
+        studies: studiesCount,
+        activeCampaigns,
+        totalCampaigns,
+        pendingConfigProposals,
+        pendingCampaignPlans,
+        runs: runsCount,
+        learnings: learnings.length,
+        activeRunToday: Boolean(activeRun && activeRun.status === 'running')
+      });
+      res.json({
+        organization: org,
+        currentUserRole: p.role,
+        summary,
+        readiness: onboarding.readiness,
+        missing: computeBusinessContextMissing(org),
+        sections: extractBusinessContextSections(org),
+        fieldMeta: org.businessContext?.fieldMeta ?? {},
+        draftNotes: org.businessContext?.draftNotes ?? null,
+        proposals,
+        versions,
+        learnings
       });
     })
   );

@@ -1,6 +1,6 @@
-import type { OrganizationDoc } from '@ssoc/storage';
+import type { BusinessContextDetails, EpistemicStatus, FieldMetaEntry, OrganizationDoc } from '@ssoc/storage';
 
-export const ALLOWED_CONFIG_PROPOSAL_KEYS = [
+export const TOP_LEVEL_ORG_CONFIG_KEYS = [
   'website',
   'positioning',
   'profile',
@@ -20,9 +20,30 @@ export const ALLOWED_CONFIG_PROPOSAL_KEYS = [
   'permittedChannels'
 ] as const;
 
+export const BUSINESS_CONTEXT_DETAIL_KEYS = [
+  'executiveSummary',
+  'objectives',
+  'coreCapabilities',
+  'differentiation',
+  'deliveryConstraints',
+  'riskAppetite',
+  'salesPreferences',
+  'strategicPriorities',
+  'explicitlyNoExclusions',
+  'explicitlyNoProof',
+  'fieldMeta',
+  'draftNotes'
+] as const;
+
+export const ALLOWED_CONFIG_PROPOSAL_KEYS = [
+  ...TOP_LEVEL_ORG_CONFIG_KEYS,
+  ...BUSINESS_CONTEXT_DETAIL_KEYS
+] as const;
+
 export type AllowedConfigProposalKey = (typeof ALLOWED_CONFIG_PROPOSAL_KEYS)[number];
 
 const ALLOWED_KEY_SET: ReadonlySet<string> = new Set(ALLOWED_CONFIG_PROPOSAL_KEYS);
+const DETAIL_KEY_SET: ReadonlySet<string> = new Set(BUSINESS_CONTEXT_DETAIL_KEYS);
 
 export function assertAllowedProposalKeys(changes: Record<string, unknown>): AllowedConfigProposalKey[] {
   const keys = Object.keys(changes);
@@ -42,9 +63,22 @@ export interface OnboardingCounts {
   connectedAgents: number;
   studies: number;
   activeCampaigns: number;
+  totalCampaigns?: number;
   pendingConfigProposals: number;
   pendingCampaignPlans: number;
   runs: number;
+  learnings?: number;
+  activeRunToday?: boolean;
+}
+
+export interface IndependentReadiness {
+  businessContext: 'not_started' | 'draft' | 'approved';
+  assistantConnectivity: 'disconnected' | 'connected';
+  marketResearch: 'none' | 'recorded';
+  campaignReadiness: 'missing' | 'pending_review' | 'active' | 'ended';
+  prospectDiscovery: 'blocked_context' | 'needs_campaign' | 'ready';
+  liveOutreach: 'simulation' | 'blocked_channel' | 'ready';
+  dailyOperations: 'idle' | 'ready' | 'active_run';
 }
 
 export interface OnboardingStep {
@@ -63,44 +97,111 @@ export interface OnboardingReadiness {
   pendingConfigProposals: number;
   pendingCampaignPlans: number;
   steps: OnboardingStep[];
+  readiness: IndependentReadiness;
 }
 
 const DEFAULT_PROFILE_MARKER = 'configure actual offers, exclusions, and proof library before outreach';
 
 export function isOrgProfileConfigured(org: OrganizationDoc): boolean {
+  if (org.businessContextStatus === 'approved') return true;
+  const bc = org.businessContext;
+  const hasSummary = Boolean(bc?.executiveSummary && bc.executiveSummary.trim().length >= 12);
   const hasRealPositioning = Boolean(org.positioning && org.positioning.trim().length >= 12);
   const hasRealProfile =
     Boolean(org.profile && org.profile.trim().length >= 20) &&
     !org.profile.toLowerCase().includes(DEFAULT_PROFILE_MARKER);
   const hasServices = Boolean(org.services && org.services.length > 0);
-  return hasServices || hasRealPositioning || hasRealProfile;
+  const hasCaps = Boolean(bc?.coreCapabilities && bc.coreCapabilities.length > 0);
+  return hasServices || hasRealPositioning || hasRealProfile || hasSummary || hasCaps;
+}
+
+export function getBusinessContextStatus(org: OrganizationDoc): 'unconfigured' | 'draft' | 'approved' {
+  if (org.businessContextStatus === 'approved') return 'approved';
+  if (isOrgProfileConfigured(org)) return 'approved';
+  if (org.businessContextStatus === 'draft' || org.businessContext?.draftNotes) return 'draft';
+  return 'unconfigured';
+}
+
+export function computeBusinessContextMissing(org: OrganizationDoc): string[] {
+  const bc = org.businessContext ?? {};
+  const missing: string[] = [];
+  if (!isOrgProfileConfigured(org)) missing.push('identity_and_positioning');
+  if (!org.services || org.services.length === 0) missing.push('services_and_offers');
+  if (!bc.objectives || bc.objectives.length === 0) missing.push('business_objectives');
+  if (!bc.coreCapabilities || bc.coreCapabilities.length === 0) missing.push('core_capabilities');
+  if (!org.icps || org.icps.length === 0) missing.push('ideal_customer_profiles');
+  if (!org.allowedTerritories || org.allowedTerritories.length === 0) missing.push('geographic_preferences');
+  if ((!org.prohibitedIndustries || org.prohibitedIndustries.length === 0) && !bc.explicitlyNoExclusions) {
+    missing.push('ethical_and_industry_exclusions');
+  }
+  if ((!org.proofLibrary || org.proofLibrary.length === 0) && !bc.explicitlyNoProof) {
+    missing.push('credibility_and_proof');
+  }
+  return missing;
 }
 
 export function computeOnboardingReadiness(
   org: OrganizationDoc,
   counts: OnboardingCounts
 ): OnboardingReadiness {
-  const profileConfigured = isOrgProfileConfigured(org);
-  const hasExclusions = org.prohibitedIndustries.length > 0;
-  const hasTerritories = org.allowedTerritories.length > 0;
-  const hasServices = Boolean(org.services && org.services.length > 0);
-  const hasIcps = Boolean(org.icps && org.icps.length > 0);
-  const hasProof = org.proofLibrary.length > 0;
+  const ctxStatus = getBusinessContextStatus(org);
+  const profileConfigured = ctxStatus === 'approved';
+  const totalCampaigns = counts.totalCampaigns ?? counts.activeCampaigns;
 
-  const missing: string[] = [];
-  if (!profileConfigured) missing.push('organization_profile');
-  if (!hasServices) missing.push('services_and_offers');
-  if (!hasIcps) missing.push('ideal_customer_profiles');
-  if (!hasTerritories) missing.push('target_markets');
-  if (!hasExclusions) missing.push('industry_exclusions');
-  if (!hasProof) missing.push('proof_library');
+  const businessContextState: IndependentReadiness['businessContext'] =
+    ctxStatus === 'approved' ? 'approved' : ctxStatus === 'draft' ? 'draft' : 'not_started';
+
+  const campaignReadiness: IndependentReadiness['campaignReadiness'] =
+    counts.activeCampaigns > 0
+      ? 'active'
+      : counts.pendingCampaignPlans > 0
+        ? 'pending_review'
+        : totalCampaigns > 0
+          ? 'ended'
+          : 'missing';
+
+  const prospectDiscovery: IndependentReadiness['prospectDiscovery'] =
+    businessContextState !== 'approved'
+      ? 'blocked_context'
+      : campaignReadiness !== 'active'
+        ? 'needs_campaign'
+        : 'ready';
+
+  const hasLiveChannel = org.permittedChannels.some((c) => c !== 'test' && c !== 'manual');
+  const liveOutreach: IndependentReadiness['liveOutreach'] =
+    org.simulationMode ? 'simulation' : hasLiveChannel ? 'ready' : 'blocked_channel';
+
+  const dailyOperations: IndependentReadiness['dailyOperations'] =
+    counts.activeRunToday
+      ? 'active_run'
+      : businessContextState === 'approved'
+        ? 'ready'
+        : 'idle';
+
+  const readiness: IndependentReadiness = {
+    businessContext: businessContextState,
+    assistantConnectivity: counts.connectedAgents > 0 ? 'connected' : 'disconnected',
+    marketResearch: counts.studies > 0 ? 'recorded' : 'none',
+    campaignReadiness,
+    prospectDiscovery,
+    liveOutreach,
+    dailyOperations
+  };
+
+  const missing = computeBusinessContextMissing(org);
   if (counts.studies === 0) missing.push('market_study');
   if (counts.activeCampaigns === 0) missing.push('active_campaign');
 
   const blockers: string[] = [];
-  if (!profileConfigured) blockers.push('Organization profile and offers are not established yet.');
-  if (counts.activeCampaigns === 0) blockers.push('No owner-approved active campaign exists for discovery.');
-  if (!org.simulationMode && org.permittedChannels.filter((c) => c !== 'test' && c !== 'manual').length === 0) {
+  if (businessContextState !== 'approved') {
+    blockers.push('Business context is not approved yet.');
+  }
+  if (campaignReadiness === 'missing') {
+    blockers.push('No active campaign exists yet — AI can propose one using your approved Business Context.');
+  } else if (campaignReadiness === 'ended') {
+    blockers.push('All previous campaigns are paused or completed — approve a new campaign to resume discovery.');
+  }
+  if (liveOutreach === 'blocked_channel') {
     blockers.push('Live mode has no permitted external channel configured.');
   }
 
@@ -108,20 +209,23 @@ export function computeOnboardingReadiness(
   if (counts.connectedAgents === 0) {
     recommendedSteps.push('Connect your AI assistant in Settings -> Connected Agents.');
   }
-  if (!profileConfigured) {
-    recommendedSteps.push('Research the organization website and propose positioning, services, ICPs, markets, exclusions, and proof via ssoc_config_propose (or edit Settings manually).');
+  if (businessContextState !== 'approved') {
+    recommendedSteps.push(
+      businessContextState === 'draft'
+        ? 'Resume your conversational Business Context draft via ssoc_business_context and submit for owner approval.'
+        : 'Investigate the organization website and run a short adaptive interview before proposing Business Context via ssoc_config_propose.'
+    );
   } else if (counts.pendingConfigProposals > 0) {
-    recommendedSteps.push(`Review ${counts.pendingConfigProposals} pending configuration proposal(s) in Settings -> Organization.`);
+    recommendedSteps.push(`Review ${counts.pendingConfigProposals} pending Business Context proposal(s).`);
   }
-  if (counts.studies === 0) {
-    recommendedSteps.push('Run an international market study via ssoc_study (not restricted to Pakistan or UAE).');
+  if (businessContextState === 'approved' && campaignReadiness !== 'active') {
+    recommendedSteps.push(
+      campaignReadiness === 'pending_review'
+        ? `Review ${counts.pendingCampaignPlans} proposed campaign plan(s) on Research.`
+        : 'Use the approved Business Context and current market evidence to propose a new campaign via ssoc_campaign_plan (do NOT restart business onboarding).'
+    );
   }
-  if (counts.pendingCampaignPlans > 0) {
-    recommendedSteps.push(`Review ${counts.pendingCampaignPlans} proposed campaign plan(s) on Research.`);
-  } else if (counts.activeCampaigns === 0) {
-    recommendedSteps.push('Propose your first campaign via ssoc_campaign_plan (with full reasoning) or create one on Research.');
-  }
-  if (profileConfigured && counts.activeCampaigns > 0 && counts.runs === 0) {
+  if (businessContextState === 'approved' && campaignReadiness === 'active' && counts.runs === 0) {
     recommendedSteps.push('Say "Start my sales day" in your connected AI assistant.');
   }
 
@@ -136,13 +240,15 @@ export function computeOnboardingReadiness(
     },
     {
       id: 'org_profile',
-      label: 'Establish your organization profile',
+      label: 'Establish Business Context',
       done: profileConfigured,
       detail: profileConfigured
-        ? `${org.services?.length ?? 0} offer(s) · ${org.prohibitedIndustries.length} exclusion(s)`
+        ? `Approved v${org.businessContextVersion ?? 1} · ${org.services?.length ?? 0} offer(s)`
         : counts.pendingConfigProposals > 0
-          ? `${counts.pendingConfigProposals} AI proposal(s) awaiting review`
-          : 'Configure via AI assistant or Settings'
+          ? `${counts.pendingConfigProposals} proposal(s) awaiting approval`
+          : businessContextState === 'draft'
+            ? 'Onboarding draft in progress (resumable)'
+            : 'Complete via conversational onboarding or Business Context page'
     },
     {
       id: 'market_research',
@@ -150,29 +256,32 @@ export function computeOnboardingReadiness(
       done: counts.studies > 0,
       detail: counts.studies > 0
         ? `${counts.studies} dated market study(ies) recorded`
-        : 'Research international markets before launching campaigns'
+        : 'AI researches target markets using your Business Context'
     },
     {
       id: 'approve_campaign',
-      label: 'Approve your first campaign',
+      label: 'Approve a campaign',
       done: counts.activeCampaigns > 0,
       detail: counts.activeCampaigns > 0
         ? `${counts.activeCampaigns} active campaign(s)`
-        : counts.pendingCampaignPlans > 0
-          ? `${counts.pendingCampaignPlans} proposed plan(s) awaiting approval`
-          : 'Activate an AI-proposed or manual campaign'
+        : campaignReadiness === 'ended'
+          ? 'Previous campaigns ended — Business Context stays approved'
+          : counts.pendingCampaignPlans > 0
+            ? `${counts.pendingCampaignPlans} proposed plan(s) awaiting approval`
+            : 'Ready for AI-proposed or manual campaign'
     },
     {
       id: 'start_day',
-      label: 'Start your sales day',
+      label: 'Run daily operations',
       done: counts.runs > 0,
       detail: counts.runs > 0
         ? `${counts.runs} daily run(s) recorded`
-        : 'Run "Start my sales day" once profile and campaign are ready'
+        : 'Say "Start my sales day" from any connected assistant'
     }
   ];
 
-  const complete = profileConfigured && counts.activeCampaigns > 0;
+  // Critical fix: Business onboarding completion is independent of active campaigns!
+  const complete = profileConfigured;
   const anyDone = steps.some((s) => s.done);
   return {
     complete,
@@ -182,6 +291,166 @@ export function computeOnboardingReadiness(
     recommendedSteps,
     pendingConfigProposals: counts.pendingConfigProposals,
     pendingCampaignPlans: counts.pendingCampaignPlans,
-    steps
+    steps,
+    readiness
+  };
+}
+
+export const BUSINESS_SECTION_NAMES = [
+  'identity',
+  'objectives',
+  'capabilities',
+  'offers',
+  'differentiation',
+  'icps',
+  'geography',
+  'pricing',
+  'delivery',
+  'proof',
+  'exclusions',
+  'sales',
+  'priorities',
+  'capacity'
+] as const;
+
+export function buildBusinessContextSummary(org: OrganizationDoc, learningsCount = 0) {
+  const bc = org.businessContext ?? {};
+  const status = getBusinessContextStatus(org);
+  const summary =
+    bc.executiveSummary?.trim() ||
+    org.positioning?.trim() ||
+    (isOrgProfileConfigured(org) ? org.profile.slice(0, 320) : 'Business context not yet established.');
+  const constraints: string[] = [];
+  if (org.simulationMode) constraints.push('Simulation mode active — no external sending.');
+  if (bc.explicitlyNoExclusions) constraints.push('Owner explicitly confirmed no industry exclusions.');
+  else if (org.prohibitedIndustries.length > 0) constraints.push(`Excluded industries: ${org.prohibitedIndustries.join(', ')}`);
+  if (bc.explicitlyNoProof) constraints.push('Owner explicitly confirmed no historical client proof yet.');
+  if (org.allowedTerritories.length > 0) constraints.push(`Territories: ${org.allowedTerritories.join(', ')}`);
+  if (bc.deliveryConstraints) constraints.push(`Delivery constraint: ${bc.deliveryConstraints.slice(0, 180)}`);
+  constraints.push(`Max project hours: ${org.maxProjectHours}`);
+
+  return {
+    version: org.businessContextVersion ?? (status === 'approved' ? 1 : 0),
+    status,
+    summary,
+    ...(org.businessContextUpdatedAt ? { updatedAt: org.businessContextUpdatedAt.toISOString() } : {}),
+    sectionsAvailable: [...BUSINESS_SECTION_NAMES],
+    constraints,
+    hasDraft: Boolean(bc.draftNotes && (Object.keys(bc.draftNotes.answered ?? {}).length > 0 || bc.draftNotes.openQuestions?.length > 0)),
+    learningsCount
+  };
+}
+
+export function extractBusinessContextSections(
+  org: OrganizationDoc,
+  requested?: string[]
+): Record<string, unknown> {
+  const bc = org.businessContext ?? {};
+  const all: Record<string, unknown> = {
+    identity: {
+      name: org.name,
+      website: org.website,
+      domain: org.domain,
+      timezone: org.timezone,
+      executiveSummary: bc.executiveSummary,
+      positioning: org.positioning,
+      profile: org.profile
+    },
+    objectives: { objectives: bc.objectives ?? [] },
+    capabilities: { coreCapabilities: bc.coreCapabilities ?? [] },
+    offers: { services: org.services ?? [] },
+    differentiation: { differentiation: bc.differentiation },
+    icps: { allowedSectors: org.allowedSectors ?? [], icps: org.icps ?? [] },
+    geography: { allowedTerritories: org.allowedTerritories ?? [] },
+    pricing: { pricingNotes: org.pricingNotes },
+    delivery: { deliveryConstraints: bc.deliveryConstraints, maxProjectHours: org.maxProjectHours },
+    proof: { proofLibrary: org.proofLibrary ?? [], explicitlyNoProof: Boolean(bc.explicitlyNoProof) },
+    exclusions: { prohibitedIndustries: org.prohibitedIndustries ?? [], explicitlyNoExclusions: Boolean(bc.explicitlyNoExclusions) },
+    sales: { riskAppetite: bc.riskAppetite, salesPreferences: bc.salesPreferences, permittedChannels: org.permittedChannels, rules: org.rules },
+    priorities: { strategicPriorities: bc.strategicPriorities ?? [] },
+    capacity: {
+      dailyCapacityMinutes: org.dailyCapacityMinutes,
+      maxActiveDeals: org.maxActiveDeals,
+      maxNewDecisions: org.maxNewDecisions,
+      maxOutboundReviews: org.maxOutboundReviews,
+      maxProjectHours: org.maxProjectHours
+    }
+  };
+  if (!requested || requested.length === 0) return all;
+  const out: Record<string, unknown> = {};
+  for (const key of requested) {
+    if (key in all) out[key] = all[key];
+  }
+  return out;
+}
+
+/**
+ * Splits a flat config patch into top-level OrganizationDoc fields vs nested businessContext fields,
+ * tagging fieldMeta status cleanly without duplicating data.
+ */
+export function buildBusinessContextPatch(
+  org: OrganizationDoc,
+  input: Record<string, unknown>,
+  defaultMetaStatus: EpistemicStatus,
+  nowIso: string
+): { mongoSet: Record<string, unknown>; changedSections: string[] } {
+  const existingBc: BusinessContextDetails = { ...(org.businessContext ?? {}) };
+  const existingMeta: Record<string, FieldMetaEntry> = { ...(existingBc.fieldMeta ?? {}) };
+  const mongoSet: Record<string, unknown> = {};
+  const changedSections: string[] = [];
+
+  for (const [k, v] of Object.entries(input)) {
+    if (k === 'fieldMeta' && v && typeof v === 'object') {
+      for (const [fk, fv] of Object.entries(v as Record<string, FieldMetaEntry>)) {
+        existingMeta[fk] = { ...fv, updatedAt: fv.updatedAt ?? nowIso };
+      }
+      continue;
+    }
+    if (k === 'draftNotes' && v && typeof v === 'object') {
+      const dn = v as { answered: Record<string, string>; openQuestions: string[] };
+      existingBc.draftNotes = { answered: dn.answered ?? {}, openQuestions: dn.openQuestions ?? [], updatedAt: nowIso };
+      changedSections.push('draftNotes');
+      continue;
+    }
+    if (DETAIL_KEY_SET.has(k)) {
+      (existingBc as Record<string, unknown>)[k] = v;
+      changedSections.push(k);
+    } else if (ALLOWED_KEY_SET.has(k)) {
+      mongoSet[k] = v;
+      changedSections.push(k);
+    }
+    if (k !== 'fieldMeta' && k !== 'draftNotes') {
+      const incomingMeta = input.fieldMeta as Record<string, FieldMetaEntry> | undefined;
+      existingMeta[k] = incomingMeta?.[k]
+        ? { ...incomingMeta[k], updatedAt: nowIso }
+        : { status: defaultMetaStatus, updatedAt: nowIso };
+    }
+  }
+
+  existingBc.fieldMeta = existingMeta;
+  mongoSet.businessContext = existingBc;
+  return { mongoSet, changedSections };
+}
+
+export function buildContextSnapshot(org: OrganizationDoc): Record<string, unknown> {
+  return {
+    website: org.website,
+    positioning: org.positioning,
+    profile: org.profile,
+    services: org.services,
+    allowedSectors: org.allowedSectors,
+    icps: org.icps,
+    allowedTerritories: org.allowedTerritories,
+    pricingNotes: org.pricingNotes,
+    prohibitedIndustries: org.prohibitedIndustries,
+    proofLibrary: org.proofLibrary,
+    rules: org.rules,
+    maxProjectHours: org.maxProjectHours,
+    dailyCapacityMinutes: org.dailyCapacityMinutes,
+    maxActiveDeals: org.maxActiveDeals,
+    maxNewDecisions: org.maxNewDecisions,
+    maxOutboundReviews: org.maxOutboundReviews,
+    permittedChannels: org.permittedChannels,
+    businessContext: org.businessContext
   };
 }

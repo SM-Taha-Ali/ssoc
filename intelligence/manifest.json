@@ -1,10 +1,10 @@
 {
-  "release": "2027.01.02",
+  "release": "2027.01.03",
   "pluginVersion": "1.0.1",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-01T17:05:00Z",
-  "digest": "9146a828e20fbf7747f0bd246667fd70df9b2d75334a399b0aefd3d81a6ba705",
-  "notes": "Add AI-assisted organization onboarding, international market campaign reasoning, and bump native pluginVersion to 1.0.1 to refresh Claude Code cache to https://soc.quminai.com/mcp.",
+  "publishedAt": "2027-01-01T18:05:00Z",
+  "digest": "d9371eabe298fb41d44b0422d08cbc580a0c720b53fab968aea897581a9aad5b",
+  "notes": "Persistent versioned Business Context architecture, independent 7-state readiness, conversational onboarding drafts, ssoc_business_context hydration, and separate commercial learnings.",
   "playbooks": [
     {
       "id": "closing",
@@ -53,15 +53,16 @@
       "id": "daily-operations",
       "skill": "ssoc-day",
       "title": "Daily Sales Operations",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "minPluginVersion": "1.0.0",
-      "publishedAt": "2027-01-01T17:05:00Z",
+      "publishedAt": "2027-01-01T18:05:00Z",
       "dependencies": [],
       "changelog": [
+        "1.2.0: Separate persistent Business Context from campaign readiness; support resumable conversational onboarding drafts via ssoc_business_context and ssoc_config_propose(mode=draft); record outcomes via ssoc_learning.",
         "1.1.0: Initiate intelligent organization onboarding when ssoc_context.onboarding.complete is false; propose config via ssoc_config_propose without fabricating facts.",
         "1.0.0: Initial canonical daily operating rhythm extracted from ssoc-day."
       ],
-      "digest": "17b3a5c67afab223131c0c3733bc045e170d47cf0608eac90569ded28394a4ff"
+      "digest": "9100af0b4f543dfc25ae909d122854f6e6fca19a68198f71a0cd379e9e7360ee"
     },
     {
       "id": "demonstration",
@@ -80,15 +81,16 @@
       "id": "market-research",
       "skill": "ssoc-market",
       "title": "Market Research & Experiments",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "minPluginVersion": "1.0.0",
-      "publishedAt": "2027-01-01T17:05:00Z",
+      "publishedAt": "2027-01-01T18:05:00Z",
       "dependencies": [],
       "changelog": [
+        "1.2.0: Ground market research in authenticated workspace Business Context (ssoc_business_context) and evaluate existing campaigns without mutating approved commercial terms.",
         "1.1.0: Require international market scope (not restricted to Pakistan or UAE) and full 10-point reasoning on ssoc_campaign_plan proposals.",
         "1.0.0: Initial canonical market research protocol extracted from ssoc-market and research/MARKET.md."
       ],
-      "digest": "6c89ed8a087f0026f699df285162af4a8adc6bf5105b5e4897e03c932f9334df"
+      "digest": "665258839cdb25768586b995482e8af5c3c0536ae2d7424174547b6e972c7ce6"
     },
     {
       "id": "outreach",

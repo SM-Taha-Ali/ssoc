@@ -202,7 +202,7 @@ export function OrganizationTab({
   );
 }
 
-function ProposalReviewCard({
+export function ProposalReviewCard({
   proposal,
   org,
   isOwner,

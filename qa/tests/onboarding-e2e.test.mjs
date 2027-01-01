@@ -57,7 +57,7 @@ test('Fresh-org E2E onboarding, config proposal review, international campaign, 
     const onboarding1 = ctx1.data.onboarding;
     assert.equal(onboarding1.complete, false);
     assert.equal(onboarding1.status, 'in_progress'); // agent connected
-    assert.ok(onboarding1.missing.includes('organization_profile'));
+    assert.ok(onboarding1.missing.includes('identity_and_positioning'));
     assert.ok(onboarding1.missing.includes('services_and_offers'));
     assert.ok(onboarding1.missing.includes('active_campaign'));
     assert.equal(onboarding1.steps.find((s) => s.id === 'connect_agent').done, true);

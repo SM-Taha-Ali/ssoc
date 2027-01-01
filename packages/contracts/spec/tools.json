@@ -438,6 +438,20 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "readiness": {
+                "type": "object",
+                "properties": {
+                  "businessContext": { "type": "string", "enum": ["not_started", "draft", "approved"] },
+                  "assistantConnectivity": { "type": "string", "enum": ["disconnected", "connected"] },
+                  "marketResearch": { "type": "string", "enum": ["none", "recorded"] },
+                  "campaignReadiness": { "type": "string", "enum": ["missing", "pending_review", "active", "ended"] },
+                  "prospectDiscovery": { "type": "string", "enum": ["blocked_context", "needs_campaign", "ready"] },
+                  "liveOutreach": { "type": "string", "enum": ["simulation", "blocked_channel", "ready"] },
+                  "dailyOperations": { "type": "string", "enum": ["idle", "ready", "active_run"] }
+                },
+                "required": ["businessContext", "assistantConnectivity", "marketResearch", "campaignReadiness", "prospectDiscovery", "liveOutreach", "dailyOperations"],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -450,6 +464,29 @@
               "pendingCampaignPlans",
               "steps"
             ],
+            "additionalProperties": false
+          },
+          "businessContext": {
+            "type": "object",
+            "properties": {
+              "version": { "type": "integer", "minimum": 0 },
+              "status": { "type": "string", "enum": ["unconfigured", "draft", "approved"] },
+              "summary": { "type": "string", "maxLength": 1500 },
+              "updatedAt": { "type": "string", "maxLength": 80 },
+              "sectionsAvailable": {
+                "type": "array",
+                "items": { "type": "string", "maxLength": 60 },
+                "maxItems": 30
+              },
+              "constraints": {
+                "type": "array",
+                "items": { "type": "string", "maxLength": 400 },
+                "maxItems": 30
+              },
+              "hasDraft": { "type": "boolean" },
+              "learningsCount": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["version", "status", "summary", "sectionsAvailable", "constraints", "hasDraft", "learningsCount"],
             "additionalProperties": false
           }
         },
@@ -5091,12 +5128,45 @@
             }
           },
           "playbookVersion": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "mode": { "type": "string", "enum": ["proposal", "draft"] },
           "changes": {
             "type": "object",
             "properties": {
               "website": { "type": "string", "minLength": 1, "maxLength": 500 },
               "positioning": { "type": "string", "minLength": 1, "maxLength": 4000 },
               "profile": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "executiveSummary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "objectives": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 600 }, "maxItems": 30 },
+              "coreCapabilities": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 400 }, "maxItems": 40 },
+              "differentiation": { "type": "string", "minLength": 1, "maxLength": 3000 },
+              "deliveryConstraints": { "type": "string", "minLength": 1, "maxLength": 3000 },
+              "riskAppetite": { "type": "string", "enum": ["conservative", "balanced", "growth"] },
+              "salesPreferences": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "strategicPriorities": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 400 }, "maxItems": 30 },
+              "explicitlyNoExclusions": { "type": "boolean" },
+              "explicitlyNoProof": { "type": "boolean" },
+              "fieldMeta": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["owner_confirmed", "verified_evidence", "ai_recommended", "assumption", "unknown"] },
+                    "note": { "type": "string", "maxLength": 600 },
+                    "source": { "type": "string", "maxLength": 600 }
+                  },
+                  "required": ["status"],
+                  "additionalProperties": false
+                }
+              },
+              "draftNotes": {
+                "type": "object",
+                "properties": {
+                  "answered": { "type": "object", "additionalProperties": { "type": "string", "maxLength": 2000 } },
+                  "openQuestions": { "type": "array", "items": { "type": "string", "maxLength": 600 }, "maxItems": 20 }
+                },
+                "required": ["answered", "openQuestions"],
+                "additionalProperties": false
+              },
               "services": {
                 "type": "array",
                 "maxItems": 30,
@@ -5144,6 +5214,85 @@
           "reviewId": { "type": "string", "minLength": 1, "maxLength": 160 }
         },
         "required": ["traceId", "asOf", "id", "version", "outcome", "reviewId"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_business_context",
+      "description": "Retrieve approved persistent Business Context sections on demand, including epistemic status tags, onboarding draft notes, independent readiness states, and observed commercial learnings.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "maxItems": 30
+          },
+          "includeLearnings": { "type": "boolean" },
+          "includeDraft": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
+          "version": { "type": "integer", "minimum": 0 },
+          "status": { "type": "string", "enum": ["unconfigured", "draft", "approved"] },
+          "updatedAt": { "type": "string", "maxLength": 80 },
+          "summary": { "type": "string", "maxLength": 1500 },
+          "readiness": { "type": "object" },
+          "sections": { "type": "object" },
+          "fieldMeta": { "type": "object" },
+          "missing": { "type": "array", "items": { "type": "string" } },
+          "draftNotes": { "type": "object" },
+          "learnings": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["traceId", "asOf", "version", "status", "summary", "readiness", "sections", "missing"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_learning",
+      "description": "Record an observed commercial learning separately from approved Business Context facts. Never modifies confirmed objectives, pricing, exclusions, or permissions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "expectedVersion": { "type": "integer", "minimum": 0 },
+          "observation": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "impact": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "campaignId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "dealId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "evidenceRef": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "playbookVersion": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "recommendUpdate": { "type": "boolean" }
+        },
+        "required": ["requestKey", "expectedVersion", "observation", "impact"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
+          "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "status": { "type": "string", "enum": ["recorded", "recommended_update"] }
+        },
+        "required": ["traceId", "asOf", "id", "status"],
         "additionalProperties": false
       },
       "annotations": {

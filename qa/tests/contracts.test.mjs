@@ -14,19 +14,19 @@ import {
   validateToolInput
 } from '../../packages/contracts/dist/index.js';
 
-test('all 29 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
-  assert.equal(toolsDocument.tools.length, 29);
-  assert.equal(TOOL_NAMES.length, 29);
+test('all 31 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
+  assert.equal(toolsDocument.tools.length, 31);
+  assert.equal(TOOL_NAMES.length, 31);
   checkAllSchemasValid();
   for (const name of TOOL_NAMES) {
     assert.ok(ALL_SCOPES.includes(TOOL_SCOPE_MAP[name]), `Missing valid scope for ${name}`);
   }
 });
 
-test('all 29 synthetic example fixtures validate and reject injected extra fields', () => {
-  assert.equal(examplesDocument.calls.length, 29);
+test('all 31 synthetic example fixtures validate and reject injected extra fields', () => {
+  assert.equal(examplesDocument.calls.length, 31);
   const exampleNames = new Set(examplesDocument.calls.map((c) => c.name));
-  assert.equal(exampleNames.size, 29);
+  assert.equal(exampleNames.size, 31);
 
   for (const call of examplesDocument.calls) {
     const ok = validateToolInput(call.name, call.arguments);
@@ -38,7 +38,9 @@ test('all 29 synthetic example fixtures validate and reject injected extra field
     const badApproved = validateToolInput(call.name, { ...call.arguments, approved: true });
     assert.equal(badApproved.valid, false, `${call.name} accepted injected approved:true`);
 
-    if (Object.keys(call.arguments).length > 0) {
+    const toolDef = toolsDocument.tools.find((t) => t.name === call.name);
+    const hasRequired = Array.isArray(toolDef?.inputSchema?.required) && toolDef.inputSchema.required.length > 0;
+    if (hasRequired) {
       const empty = validateToolInput(call.name, {});
       assert.equal(empty.valid, false, `${call.name} accepted empty object`);
     }
