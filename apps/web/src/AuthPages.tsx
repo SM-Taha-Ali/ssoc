@@ -19,11 +19,35 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
     }
   })();
   const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('ssoc_pending_verify') ?? 'null') as { email?: string } | null;
+      return saved?.email ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [verifyInfo, setVerifyInfo] = useState<{ token: string; email: string } | null>(null);
+  const [notice, setNotice] = useState('');
+  const [verifyInfo, setVerifyInfoState] = useState<{ token: string; email: string } | null>(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('ssoc_pending_verify') ?? 'null') as { token?: string; email?: string } | null;
+      return saved?.token && saved?.email ? { token: saved.token, email: saved.email } : null;
+    } catch {
+      return null;
+    }
+  });
+  const setVerifyInfo = (info: { token: string; email: string } | null) => {
+    setVerifyInfoState(info);
+    try {
+      if (info) sessionStorage.setItem('ssoc_pending_verify', JSON.stringify(info));
+      else sessionStorage.removeItem('ssoc_pending_verify');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [loading, setLoading] = useState(false);
   const nav = useNavigate();
 
@@ -83,7 +107,23 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
         nav(safeNext ? `/setup?next=${encodeURIComponent(safeNext)}${oauthClient ? `&client=${encodeURIComponent(oauthClient)}` : ''}` : '/setup');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign-in failed');
+      const msg = err instanceof Error ? err.message : 'Sign-in failed';
+      if (mode === 'login' && /verify your email/i.test(msg)) {
+        try {
+          const re = await apiFetch<{ alreadyVerified: boolean; verifyToken?: string; email: string }>('/v2/auth/resend-verify', {
+            method: 'POST',
+            json: { email, password }
+          });
+          if (!re.alreadyVerified && re.verifyToken) {
+            setVerifyInfo({ token: re.verifyToken, email: re.email });
+            setError('');
+            return;
+          }
+        } catch {
+          // fall through to original error message
+        }
+      }
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -95,6 +135,12 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
     setLoading(true);
     try {
       await apiFetch('/v2/auth/verify', { method: 'POST', json: { token: verifyInfo.token } });
+      setVerifyInfo(null);
+      if (!password) {
+        setMode('login');
+        setNotice('Email verified. Enter your password to sign in.');
+        return;
+      }
       const login = await apiFetch<{ csrfToken: string; activeOrgId?: string }>('/v2/auth/login', {
         method: 'POST',
         json: { email, password }
@@ -136,6 +182,7 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
         </p>
 
         {error && <div className="alert bad" role="alert">{error}</div>}
+        {notice && <div className="alert ok">{notice}</div>}
         {verifyInfo ? (
           <div>
             <div className="alert ok">
@@ -172,7 +219,7 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
             type="button"
             className="btn"
             style={{ border: 0, padding: 0, background: 'transparent', color: 'var(--primary)' }}
-            onClick={() => { setVerifyInfo(null); setError(''); setMode(mode === 'login' ? 'register' : 'login'); }}
+            onClick={() => { setVerifyInfo(null); setError(''); setNotice(''); setMode(mode === 'login' ? 'register' : 'login'); }}
           >
             {mode === 'login' ? 'Create account' : 'Already have an account?'}
           </button>

@@ -7,7 +7,7 @@ import './styles.css';
 
 const qc = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, staleTime: 5000 }
+    queries: { retry: 1, staleTime: 5000, refetchOnWindowFocus: false }
   }
 });
 

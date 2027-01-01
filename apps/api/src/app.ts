@@ -380,6 +380,16 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     })
   );
   app.post(
+    '/v2/auth/resend-verify',
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.reissueVerification({
+        email: String(req.body.email ?? ''),
+        password: String(req.body.password ?? '')
+      });
+      res.json(result);
+    })
+  );
+  app.post(
     '/v2/auth/recover',
     asyncRoute(async (req, res) => {
       const result = await services.auth.requestPasswordReset(String(req.body.email ?? ''));

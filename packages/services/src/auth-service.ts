@@ -89,6 +89,36 @@ export class AuthService {
     return { personId: person._id, email: person.email, emailVerified: true };
   }
 
+  async reissueVerification(input: { email: string; password: string }) {
+    const email = normalizeEmail(input.email);
+    const person = await this.storage.persons.findOne({ email });
+    if (!person || !verifyPassword(input.password, person.passwordHash)) {
+      throw new DomainError('UNAUTHENTICATED', 'Invalid email or password');
+    }
+    if (person.emailVerified) {
+      return { email, alreadyVerified: true as const };
+    }
+    const verifyToken = randomToken(24);
+    const now = this.now();
+    await this.storage.persons.updateOne(
+      { _id: person._id },
+      {
+        $set: {
+          verifyTokenDigest: sha256Hex(verifyToken),
+          verifyExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+          updatedAt: now
+        }
+      }
+    );
+    // shortcut: exposes token directly until an email provider is wired
+    return {
+      email,
+      alreadyVerified: false as const,
+      verifyToken,
+      verifyUrl: `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`
+    };
+  }
+
   async requestPasswordReset(emailRaw: string) {
     const email = normalizeEmail(emailRaw);
     const person = await this.storage.persons.findOne({ email });
