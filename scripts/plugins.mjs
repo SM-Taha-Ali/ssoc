@@ -15,7 +15,7 @@ const DIST_REPO_SLUG = process.env.SSOC_PLUGINS_REPO ?? 'SM-Taha-Ali/ssoc-plugin
 const ENDPOINTS = {
   dev: 'http://127.0.0.1:4100/mcp',
   staging: process.env.SSOC_STAGING_MCP_URL ?? 'https://ssoc-staging.quminai.com/mcp',
-  production: process.env.SSOC_PROD_MCP_URL ?? 'https://ssoc-quminai.vercel.app/mcp'
+  production: process.env.SSOC_PROD_MCP_URL ?? 'https://soc.quminai.com/mcp'
 };
 
 function parseArg(prefix) {
@@ -309,8 +309,12 @@ function buildAll() {
   });
 
   // 6. Build clean, sanitized standalone distribution repo layout (SM-Taha-Ali/ssoc-plugins)
-  fs.rmSync(DIST_REPO_OUT, { recursive: true, force: true });
+  // Preserve .git inside dist-plugins-repo if already initialized
   fs.mkdirSync(DIST_REPO_OUT, { recursive: true });
+  for (const entry of fs.readdirSync(DIST_REPO_OUT)) {
+    if (entry === '.git') continue;
+    fs.rmSync(path.join(DIST_REPO_OUT, entry), { recursive: true, force: true });
+  }
   fs.cpSync(path.join(ROOT, '.agents/plugins'), path.join(DIST_REPO_OUT, '.agents/plugins'), { recursive: true });
   fs.cpSync(path.join(ROOT, '.claude-plugin'), path.join(DIST_REPO_OUT, '.claude-plugin'), { recursive: true });
   fs.cpSync(codexDir, path.join(DIST_REPO_OUT, 'plugins/ssoc'), { recursive: true });

@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "ssoc": {
-      "serverUrl": "https://ssoc-quminai.vercel.app/mcp"
+      "serverUrl": "https://soc.quminai.com/mcp"
     }
   }
 }
