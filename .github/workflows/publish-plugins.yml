@@ -1,0 +1,70 @@
+name: Publish SSOC Plugins
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'skills/**'
+      - 'scripts/plugins.mjs'
+      - 'intelligence/release.json'
+      - '.github/workflows/publish-plugins.yml'
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'Target MCP environment'
+        required: false
+        default: 'production'
+
+jobs:
+  validate-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout application repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate intelligence & canonical skills
+        run: |
+          node scripts/intelligence.mjs validate
+          node scripts/plugins.mjs build --env=${{ github.event.inputs.env || 'production' }}
+          node scripts/plugins.mjs validate
+
+      - name: Scan distribution directory for forbidden files or secrets
+        run: |
+          if find dist-plugins-repo -name '.env*' -o -name '*.key' -o -name '*.pem' | grep -q .; then
+            echo "Forbidden credential file detected!"
+            exit 1
+          fi
+          if grep -rnE '(sk-[A-Za-z0-9_-]{20,}|mongodb(\+srv)?://[^/ ]+:[^/ ]+@|JWT_SECRET=|API_KEY=)' dist-plugins-repo; then
+            echo "Potential secret detected in distribution output!"
+            exit 1
+          fi
+          echo "Distribution repo scan clean."
+
+      - name: Publish to SM-Taha-Ali/ssoc-plugins (when PLUGINS_REPO_TOKEN is configured)
+        env:
+          PLUGINS_REPO_TOKEN: ${{ secrets.PLUGINS_REPO_TOKEN }}
+          PLUGINS_REPO: SM-Taha-Ali/ssoc-plugins
+        run: |
+          if [ -z "$PLUGINS_REPO_TOKEN" ]; then
+            echo "PLUGINS_REPO_TOKEN not configured; validated artifacts only (dry-run)."
+            exit 0
+          fi
+          git clone "https://x-access-token:${PLUGINS_REPO_TOKEN}@github.com/${PLUGINS_REPO}.git" /tmp/ssoc-plugins-out
+          find /tmp/ssoc-plugins-out -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -r dist-plugins-repo/. /tmp/ssoc-plugins-out/
+          cd /tmp/ssoc-plugins-out
+          git config user.name "ssoc-release-bot"
+          git config user.email "release@quminai.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No plugin distribution changes to publish."
+            exit 0
+          fi
+          VERSION=$(cat VERSION)
+          git commit -m "release: ssoc-plugins v${VERSION} (from ${GITHUB_SHA::7})"
+          git push origin main

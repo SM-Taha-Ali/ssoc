@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Check, Download, ShieldCheck, RefreshCw, Unplug, ChevronDown } from 'lucide-react';
+import { Copy, Check, Download, ShieldCheck, RefreshCw, Unplug, ChevronDown, Terminal } from 'lucide-react';
 import { apiFetch } from './api';
 
 export interface GrantRecord {
@@ -40,6 +40,7 @@ export interface ConnectedAgentsProps {
     antigravity: string;
     skillsOnly: string;
   };
+  distributionRepo?: string;
   grants: GrantRecord[];
   onRefresh: () => Promise<void>;
 }
@@ -58,6 +59,7 @@ export function ConnectedAgentsTab({
   mcpEndpoint,
   intelligence,
   pluginDownloads,
+  distributionRepo = 'SM-Taha-Ali/ssoc-plugins',
   grants,
   onRefresh
 }: ConnectedAgentsProps) {
@@ -71,7 +73,7 @@ export function ConnectedAgentsTab({
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1800);
     } catch {
-      setStatusMsg('Copy failed — select and copy the endpoint manually.');
+      setStatusMsg('Copy failed — select and copy manually.');
     }
   }
 
@@ -105,46 +107,75 @@ export function ConnectedAgentsTab({
       return matchTerms.some((term) => label.includes(term));
     });
 
+  const claudeCodeCmd = `claude plugin marketplace add ${distributionRepo}\nclaude plugin install ssoc@ssoc-plugins`;
+  const agyCmd = `agy plugin install https://github.com/${distributionRepo}`;
+
   const hosts = [
     {
-      id: 'codex',
+      id: 'chatgpt',
       title: 'ChatGPT & Codex',
-      subtitle: 'OpenAI plugin marketplace (.codex-plugin/plugin.json) or remote MCP connector',
+      subtitle: 'GitHub marketplace · Plugins → Add → Add a marketplace',
+      primaryLabel: 'Copy marketplace source',
+      primaryCopy: distributionRepo,
+      primaryIcon: 'copy' as const,
       zipUrl: pluginDownloads?.codex ?? '/plugins/ssoc-codex.zip',
-      zipLabel: 'Download Codex plugin (.zip)',
+      zipLabel: 'Download .zip fallback',
       steps: [
-        'Download the plugin archive or point Codex at .agents/plugins/marketplace.json.',
-        `Add remote Streamable HTTP MCP URL: ${mcpEndpoint}`,
-        'Sign in with your personal SSOC OAuth account (PKCE S256).',
-        'Start a chat and say: "Start my sales day".'
+        'Open Plugins → Add → Add a marketplace → GitHub repository.',
+        `Paste ${distributionRepo} and install ssoc.`,
+        'Sign in with your personal SSOC account.',
+        'Say: "Start my sales day".'
       ],
       match: hostStateFor(['chatgpt', 'codex', 'openai'])
     },
     {
       id: 'claude',
-      title: 'Claude & Claude Code',
-      subtitle: 'Anthropic plugin (.claude-plugin/plugin.json) or custom remote MCP connector',
+      title: 'Claude',
+      subtitle: 'Repository plugin marketplace (.claude-plugin)',
+      primaryLabel: 'Copy marketplace source',
+      primaryCopy: distributionRepo,
+      primaryIcon: 'copy' as const,
       zipUrl: pluginDownloads?.claude ?? '/plugins/ssoc-claude.zip',
-      zipLabel: 'Download Claude plugin (.zip)',
+      zipLabel: 'Download .zip fallback',
       steps: [
-        'Install plugins/ssoc-claude via .claude-plugin/marketplace.json or upload the skill bundle.',
-        `Connect remote MCP server: ${mcpEndpoint}`,
-        'Complete individual SSOC OAuth sign-in in the browser.',
+        `Add marketplace ${distributionRepo} in Claude.`,
+        'Install the ssoc plugin (bundles all 9 skills + MCP).',
+        'Complete your personal SSOC OAuth sign-in.',
         'Ask Claude: "Start my sales day".'
       ],
-      match: hostStateFor(['claude', 'anthropic'])
+      match: hostStateFor(['claude desktop', 'claude app', 'anthropic'])
+    },
+    {
+      id: 'claude-code',
+      title: 'Claude Code',
+      subtitle: 'Verified CLI marketplace & install commands',
+      primaryLabel: 'Copy install command',
+      primaryCopy: claudeCodeCmd,
+      primaryIcon: 'terminal' as const,
+      codeSnippet: claudeCodeCmd,
+      zipUrl: pluginDownloads?.claude ?? '/plugins/ssoc-claude.zip',
+      zipLabel: 'Download .zip fallback',
+      steps: [
+        'Run the verified commands below in your terminal.',
+        'Authenticate with your SSOC account when prompted.',
+        'Say: "Start my sales day".'
+      ],
+      match: hostStateFor(['claude code'])
     },
     {
       id: 'antigravity',
       title: 'Google Antigravity',
-      subtitle: 'Native plugin bundle (plugin.json, mcp_config.json, rules & 9 skills)',
+      subtitle: 'Direct GitHub CLI install or local plugin folder',
+      primaryLabel: 'Copy install command',
+      primaryCopy: agyCmd,
+      primaryIcon: 'terminal' as const,
+      codeSnippet: agyCmd,
       zipUrl: pluginDownloads?.antigravity ?? '/plugins/ssoc-antigravity.zip',
-      zipLabel: 'Download Antigravity plugin (.zip)',
+      zipLabel: 'Local folder / .zip fallback',
       steps: [
-        'Download and extract into your Antigravity plugins directory (~/.gemini/config/plugins/ssoc/).',
-        `Verify mcp_config.json points to serverUrl: ${mcpEndpoint}`,
-        'Authorize your individual SSOC OAuth account when prompted.',
-        'Start with: "Start my sales day".'
+        'Run the install command (or extract the archive into ~/.gemini/config/plugins/ssoc/).',
+        'Authorize your SSOC OAuth account.',
+        'Say: "Start my sales day".'
       ],
       match: hostStateFor(['antigravity', 'gemini', 'agy'])
     }
@@ -156,46 +187,33 @@ export function ConnectedAgentsTab({
     <div style={{ display: 'grid', gap: 18 }}>
       {statusMsg && <div className="alert ok" role="status">{statusMsg}</div>}
 
-      <div className="panel panel-pad" style={{ display: 'grid', gap: 14 }}>
+      <div className="panel panel-pad" style={{ display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 12, flexWrap: 'wrap' }}>
           <div>
             <h2 style={{ marginBottom: 4 }}>Connect your AI assistant</h2>
             <p className="row-sub" style={{ margin: 0 }}>
-              Register → Install plugin → Sign in with SSOC → Say <b>&ldquo;Start my sales day&rdquo;</b>. No SSOC LLM API key required.
+              Choose assistant → Install SSOC → Sign in → Verify connection → Say <b>&ldquo;Start my sales day&rdquo;</b>.
             </p>
           </div>
           {intelligence && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="pill ok">Intelligence {intelligence.release}</span>
+              <span className="pill ok">Playbooks {intelligence.release}</span>
               <span className="pill">Min plugin v{intelligence.minPluginVersion}</span>
               <span className="pill">{intelligence.playbookCount} dynamic playbooks</span>
             </div>
           )}
         </div>
-
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <code style={{ flex: 1, minWidth: 240, padding: '9px 12px', background: 'var(--subtle)', borderRadius: 6, border: '1px solid var(--border)', fontSize: 13 }}>
-            {mcpEndpoint}
-          </code>
-          <button type="button" className="btn" onClick={() => void copy(mcpEndpoint, 'endpoint')}>
-            {copiedKey === 'endpoint' ? <Check size={14} /> : <Copy size={14} />}
-            {copiedKey === 'endpoint' ? 'Copied' : 'Copy MCP URL'}
-          </button>
-          <a href={pluginDownloads?.skillsOnly ?? '/plugins/ssoc-skills-bundle.zip'} download className="btn">
-            <Download size={14} /> Skills-only fallback (.zip)
-          </a>
-        </div>
-
         <div className="row-sub">
-          Methodology updates publish automatically via <code>ssoc_playbook</code> — no reinstall or OAuth reconnect needed for routine playbook releases.
-          Hosts are only marked <b>Connection verified</b> after a real authenticated <code>/mcp</code> request succeeds.
+          GitHub marketplace: <code>{distributionRepo}</code> · Sales methodologies update automatically over MCP with no reinstall required.
+          Hosts are only marked <b>Connection verified</b> after a real authenticated MCP call succeeds.
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
         {hosts.map((host) => {
           const st = host.match?.connectionState ?? 'not_configured';
           const meta = STATE_META[st];
+          const copied = copiedKey === host.id;
           return (
             <div key={host.id} className="panel panel-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 8 }}>
@@ -206,7 +224,13 @@ export function ConnectedAgentsTab({
                 <span className={`pill ${meta.tone}`}>{meta.label}</span>
               </div>
 
-              <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--muted)', display: 'grid', gap: 5 }}>
+              {host.codeSnippet && (
+                <pre style={{ margin: 0, padding: '9px 11px', background: 'var(--subtle)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12, overflowX: 'auto', whiteSpace: 'pre-wrap' }}>
+                  {host.codeSnippet}
+                </pre>
+              )}
+
+              <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: 'var(--muted)', display: 'grid', gap: 4 }}>
                 {host.steps.map((step, i) => (
                   <li key={i}>{step}</li>
                 ))}
@@ -215,19 +239,24 @@ export function ConnectedAgentsTab({
               {host.match && (
                 <div style={{ padding: '10px 12px', background: 'var(--subtle)', borderRadius: 6, fontSize: 12, display: 'grid', gap: 4 }}>
                   <div><b>Account:</b> {host.match.memberName} ({host.match.memberEmail})</div>
-                  <div><b>Scopes:</b> {host.match.scopes.join(', ')}</div>
+                  <div><b>Permissions:</b> {host.match.scopes.join(', ')}</div>
                   <div>
-                    <b>Last verified MCP call:</b>{' '}
+                    <b>Last activity:</b>{' '}
                     {host.match.lastMcpActivityAt ? new Date(host.match.lastMcpActivityAt).toLocaleString() : 'None observed yet'}
                   </div>
-                  {host.match.lastClientVersion && (
-                    <div><b>Reported plugin:</b> v{host.match.lastClientVersion}</div>
-                  )}
                 </div>
               )}
 
               <div style={{ marginTop: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <a href={host.zipUrl} download className="btn btn-primary" style={{ textDecoration: 'none' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void copy(host.primaryCopy, host.id)}
+                >
+                  {copied ? <Check size={14} /> : host.primaryIcon === 'terminal' ? <Terminal size={14} /> : <Copy size={14} />}
+                  {copied ? 'Copied!' : host.primaryLabel}
+                </button>
+                <a href={host.zipUrl} download className="btn" style={{ textDecoration: 'none' }}>
                   <Download size={14} /> {host.zipLabel}
                 </a>
                 {host.match && (
@@ -250,13 +279,29 @@ export function ConnectedAgentsTab({
         <summary style={{ cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, listStyle: 'none' }}>
           <ChevronDown size={16} aria-hidden="true" />
           <ShieldCheck size={16} aria-hidden="true" />
-          Advanced OAuth grants ({activeGrants.length} active, {grants.length} total)
+          Advanced setup &amp; OAuth grants ({activeGrants.length} active)
         </summary>
 
-        <div style={{ marginTop: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ marginTop: 14, display: 'grid', gap: 14 }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Manual MCP endpoint configuration</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <code style={{ flex: 1, minWidth: 240, padding: '8px 12px', background: 'var(--subtle)', borderRadius: 6, border: '1px solid var(--border)', fontSize: 13 }}>
+                {mcpEndpoint}
+              </code>
+              <button type="button" className="btn" onClick={() => void copy(mcpEndpoint, 'endpoint')}>
+                {copiedKey === 'endpoint' ? <Check size={14} /> : <Copy size={14} />}
+                {copiedKey === 'endpoint' ? 'Copied' : 'Copy MCP URL'}
+              </button>
+              <a href={pluginDownloads?.skillsOnly ?? '/plugins/ssoc-skills-bundle.zip'} download className="btn">
+                <Download size={14} /> Skills-only (.zip)
+              </a>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="row-sub">
-              Each member authorizes their own host separately via OAuth 2.1 PKCE S256. Downloading a plugin never creates a grant.
+              Each member authorizes their own host via OAuth 2.1 PKCE S256. Downloading a plugin never creates a grant.
             </span>
             <button type="button" className="btn" onClick={() => void onRefresh()}>
               <RefreshCw size={13} /> Refresh

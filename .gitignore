@@ -30,6 +30,7 @@ Thumbs.db
 # SSOC v2 local dev / staging / test artifacts
 .local/
 .mongo-v2/
+dist-plugins-repo/
 test-artifacts/
 qa/artifacts/
 *.tsbuildinfo

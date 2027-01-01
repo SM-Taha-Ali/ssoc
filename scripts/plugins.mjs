@@ -9,6 +9,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SKILLS_DIR = path.join(ROOT, 'skills');
 const PLUGINS_OUT = path.join(ROOT, 'plugins');
 const PUBLIC_OUT = path.join(ROOT, 'apps/web/public/plugins');
+const DIST_REPO_OUT = path.join(ROOT, 'dist-plugins-repo');
+const DIST_REPO_SLUG = process.env.SSOC_PLUGINS_REPO ?? 'SM-Taha-Ali/ssoc-plugins';
 
 const ENDPOINTS = {
   dev: 'http://127.0.0.1:4100/mcp',
@@ -296,13 +298,35 @@ function buildAll() {
     env: envName,
     mcpUrl,
     pluginVersion,
+    distributionRepo: DIST_REPO_SLUG,
     intelligenceRelease: releaseMeta.release,
     minPluginVersion: releaseMeta.minPluginVersion,
     builtAt: new Date().toISOString(),
     artifacts: { codex: codexZip, claude: claudeZip, antigravity: agyZip, skillsOnly: skillsZip }
   });
 
-  console.log(`Built plugin artifacts for env=${envName} (${mcpUrl}), plugin v${pluginVersion}, 9 skills.`);
+  // 6. Build clean, sanitized standalone distribution repo layout (SM-Taha-Ali/ssoc-plugins)
+  fs.rmSync(DIST_REPO_OUT, { recursive: true, force: true });
+  fs.mkdirSync(DIST_REPO_OUT, { recursive: true });
+  fs.cpSync(path.join(ROOT, '.agents/plugins'), path.join(DIST_REPO_OUT, '.agents/plugins'), { recursive: true });
+  fs.cpSync(path.join(ROOT, '.claude-plugin'), path.join(DIST_REPO_OUT, '.claude-plugin'), { recursive: true });
+  fs.cpSync(codexDir, path.join(DIST_REPO_OUT, 'plugins/ssoc'), { recursive: true });
+  fs.cpSync(claudeDir, path.join(DIST_REPO_OUT, 'plugins/ssoc-claude'), { recursive: true });
+  fs.cpSync(agyDir, path.join(DIST_REPO_OUT, 'plugins/ssoc-antigravity'), { recursive: true });
+  // Mirror Antigravity manifest at repo root so direct GitHub root install works cleanly
+  fs.cpSync(agyDir, DIST_REPO_OUT, { recursive: true, filter: (s) => path.basename(s) !== 'README.md' });
+  fs.cpSync(PUBLIC_OUT, path.join(DIST_REPO_OUT, 'archives'), { recursive: true });
+  writeFile(path.join(DIST_REPO_OUT, 'VERSION'), `${pluginVersion}\n`);
+  writeFile(
+    path.join(DIST_REPO_OUT, 'CHANGELOG.md'),
+    `# SSOC Plugins Changelog\n\n## ${pluginVersion} — ${releaseMeta.publishedAt.slice(0, 10)}\n\n- Bundled 9 thin dynamic SSOC skills retrieving reviewed playbooks via \`ssoc_playbook\`.\n- Added ChatGPT/Codex marketplace (\`.agents/plugins/marketplace.json\`).\n- Added Claude/Claude Code marketplace (\`.claude-plugin/marketplace.json\`).\n- Added Google Antigravity native plugin manifest at repo root and \`plugins/ssoc-antigravity/\`.\n- Remote MCP endpoint: \`${mcpUrl}\`.\n`
+  );
+  writeFile(
+    path.join(DIST_REPO_OUT, 'README.md'),
+    `# SSOC Plugins (\`${DIST_REPO_SLUG}\`)\n\nOfficial distributable plugin marketplace for **SSOC** (Sales Operations Center).\nContains **only** manifests, thin operating skills, branding, and MCP endpoint configuration — **no** application source code, secrets, or tokens.\n\n- **Plugin version**: \`${pluginVersion}\`\n- **MCP endpoint**: \`${mcpUrl}\`\n- **Intelligence release**: \`${releaseMeta.release}\` (updated dynamically via \`ssoc_playbook\`; no reinstall required for routine playbook changes)\n\n## Install\n\n### ChatGPT / Codex Desktop\n1. Open **Plugins → Add → Add a marketplace → GitHub repository**\n2. Enter: \`${DIST_REPO_SLUG}\`\n3. Install **ssoc**, sign in via OAuth 2.1, then say **"Start my sales day"**.\n\n### Claude Code\n\`\`\`bash\nclaude plugin marketplace add ${DIST_REPO_SLUG}\nclaude plugin install ssoc@ssoc-plugins\n\`\`\`\n\n### Claude Desktop\nAdd marketplace \`${DIST_REPO_SLUG}\` (or install \`archives/ssoc-claude.zip\`) and complete OAuth sign-in.\n\n### Google Antigravity\n\`\`\`bash\nagy plugin install https://github.com/${DIST_REPO_SLUG}\n\`\`\`\nOr copy \`plugins/ssoc-antigravity/\` to \`~/.gemini/config/plugins/ssoc/\`.\n`
+  );
+
+  console.log(`Built plugin artifacts & standalone repo (${DIST_REPO_SLUG}) for env=${envName} (${mcpUrl}), plugin v${pluginVersion}, 9 skills.`);
 }
 
 const SECRET_RE = /(sk-[A-Za-z0-9_-]{20,}|mongodb(\+srv)?:\/\/[^/\s]+:[^/\s]+@|JWT_SECRET\s*=|API_KEY\s*=|refresh_token|access_token)/i;

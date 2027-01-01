@@ -2,9 +2,10 @@
   "env": "production",
   "mcpUrl": "https://ssoc-quminai.vercel.app/mcp",
   "pluginVersion": "1.0.0",
+  "distributionRepo": "SM-Taha-Ali/ssoc-plugins",
   "intelligenceRelease": "2027.01.01",
   "minPluginVersion": "1.0.0",
-  "builtAt": "2027-01-01T12:35:57.687Z",
+  "builtAt": "2027-01-01T12:40:54.486Z",
   "artifacts": {
     "codex": {
       "file": "ssoc-codex.zip",
