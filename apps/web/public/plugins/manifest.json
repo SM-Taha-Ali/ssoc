@@ -1,0 +1,30 @@
+{
+  "env": "production",
+  "mcpUrl": "https://ssoc-quminai.vercel.app/mcp",
+  "pluginVersion": "1.0.0",
+  "intelligenceRelease": "2027.01.01",
+  "minPluginVersion": "1.0.0",
+  "builtAt": "2027-01-01T12:35:57.687Z",
+  "artifacts": {
+    "codex": {
+      "file": "ssoc-codex.zip",
+      "size": 7466,
+      "sha256": "57d2068c3f49c9c3c39eb397681e5f38fc4d0ebf032b404e18157859eb4af8aa"
+    },
+    "claude": {
+      "file": "ssoc-claude.zip",
+      "size": 7586,
+      "sha256": "003b028988acab9d3f54765b1f8b5780c62fbe4b948a672e3833f981a1f9695a"
+    },
+    "antigravity": {
+      "file": "ssoc-antigravity.zip",
+      "size": 8189,
+      "sha256": "30b532726a35de6d7b1c0a0e02b82910101003755f0dbc74e49e57b68d0fcc7e"
+    },
+    "skillsOnly": {
+      "file": "ssoc-skills-bundle.zip",
+      "size": 6228,
+      "sha256": "98efbb149a8b6a353e67b0b71cde4444c84ae0fd834b155f8f218aa4bd7851b8"
+    }
+  }
+}

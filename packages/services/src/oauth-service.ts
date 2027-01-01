@@ -387,6 +387,19 @@ export class OAuthService {
     return { tokenId, dispatchEnabled: enabled };
   }
 
+  async touchTokenActivity(tokenId: string, clientVersion?: string): Promise<void> {
+    const now = this.now();
+    await this.storage.oauthTokens.updateOne(
+      { _id: tokenId },
+      {
+        $set: {
+          lastMcpActivityAt: now,
+          ...(clientVersion ? { lastClientVersion: clientVersion.slice(0, 40) } : {})
+        }
+      }
+    );
+  }
+
   async authenticateBearerToken(rawToken: string): Promise<Principal> {
     if (!rawToken) {
       throw new DomainError('UNAUTHENTICATED', 'Missing Bearer token');

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "ssoc-plugins",
+  "description": "SSOC Sales Operations plugins for Claude and Claude Code",
+  "owner": {
+    "name": "QuminAI / SSOC"
+  },
+  "plugins": [
+    {
+      "name": "ssoc",
+      "description": "Multi-tenant sales operating system with dynamic intelligence and OAuth 2.1 MCP",
+      "category": "productivity",
+      "source": "./plugins/ssoc-claude"
+    }
+  ]
+}

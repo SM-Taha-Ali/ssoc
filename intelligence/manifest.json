@@ -1,0 +1,135 @@
+{
+  "release": "2027.01.01",
+  "pluginVersion": "1.0.0",
+  "minPluginVersion": "1.0.0",
+  "publishedAt": "2027-01-01T12:30:00Z",
+  "digest": "e7a18627c79a2590fb26e3609c2759932fed3ca64cfcc0b247ab7910c8926dd4",
+  "notes": "Initial dynamic intelligence release extracted from the nine SSOC v2 skills.",
+  "playbooks": [
+    {
+      "id": "closing",
+      "skill": "ssoc-close",
+      "title": "Scoping, Terms, Payment & Delivery Handoff",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [
+        "outreach"
+      ],
+      "changelog": [
+        "1.0.0: Initial canonical commercial closing and handoff methodology extracted from ssoc-close."
+      ],
+      "digest": "872f1c8132b2e57070649870ad8458b157fea087591565c98225432f8f0e672c"
+    },
+    {
+      "id": "communication",
+      "skill": "ssoc-voice",
+      "title": "Communication & Seller Voice",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical communication and voice-editing methodology extracted from ssoc-voice."
+      ],
+      "digest": "af9924733dc9acfdc2c39575b9a09e67e04aedf3133b776b2d36845ba6399ef1"
+    },
+    {
+      "id": "conversation",
+      "skill": "ssoc-conversation",
+      "title": "Replies, Follow-ups & Meetings",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [
+        "outreach"
+      ],
+      "changelog": [
+        "1.0.0: Initial canonical conversation and cadence methodology extracted from ssoc-conversation."
+      ],
+      "digest": "f05cf2e0738f63a6ebc7b1257de2bed8ad79cc587df003610af4cc1cdacc9888"
+    },
+    {
+      "id": "daily-operations",
+      "skill": "ssoc-day",
+      "title": "Daily Sales Operations",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical daily operating rhythm extracted from ssoc-day."
+      ],
+      "digest": "250016810a12b80fa559782d274c5c956bb626c1ed5c3fdc26e30c5e851bb1b9"
+    },
+    {
+      "id": "demonstration",
+      "skill": "ssoc-demo",
+      "title": "Synthetic Demonstrations & Proof Assets",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical synthetic demo methodology extracted from ssoc-demo."
+      ],
+      "digest": "11e61f4daec91c60f5f83adf0f1d3c2c9ac456627ee11ed24e47f9d2fe1910c8"
+    },
+    {
+      "id": "market-research",
+      "skill": "ssoc-market",
+      "title": "Market Research & Experiments",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical market research protocol extracted from ssoc-market and research/MARKET.md."
+      ],
+      "digest": "cce0e8796b4017fac213f057ab09b9164de473171961e7062d6391127ad54299"
+    },
+    {
+      "id": "outreach",
+      "skill": "ssoc-outreach",
+      "title": "Outreach & Approval-First Execution",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [
+        "communication"
+      ],
+      "changelog": [
+        "1.0.0: Initial canonical outreach and execution methodology extracted from ssoc-outreach."
+      ],
+      "digest": "ca8a04b9943c2e15206ed4d5d5e9a557aa7c828b6e0225a6a543a58face5dd56"
+    },
+    {
+      "id": "prospect-discovery",
+      "skill": "ssoc-prospect",
+      "title": "Prospect Discovery & Capture",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [
+        "qualification"
+      ],
+      "changelog": [
+        "1.0.0: Initial canonical prospect discovery methodology extracted from ssoc-prospect."
+      ],
+      "digest": "73821a5e78735e946746468cff9f4bf0ef201d3890a8f47d762ea1fffbca941f"
+    },
+    {
+      "id": "qualification",
+      "skill": "ssoc-qualification",
+      "title": "Semantic Qualification",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-01T12:30:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical semantic qualification framework extracted from ssoc-qualification."
+      ],
+      "digest": "931eb1d66e6b0b0ae11ef88c3e366453ac46cd8b8b3f88c1b4acdd5c4fc60094"
+    }
+  ]
+}

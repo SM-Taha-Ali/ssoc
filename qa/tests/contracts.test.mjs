@@ -14,19 +14,19 @@ import {
   validateToolInput
 } from '../../packages/contracts/dist/index.js';
 
-test('all 27 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
-  assert.equal(toolsDocument.tools.length, 27);
-  assert.equal(TOOL_NAMES.length, 27);
+test('all 28 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
+  assert.equal(toolsDocument.tools.length, 28);
+  assert.equal(TOOL_NAMES.length, 28);
   checkAllSchemasValid();
   for (const name of TOOL_NAMES) {
     assert.ok(ALL_SCOPES.includes(TOOL_SCOPE_MAP[name]), `Missing valid scope for ${name}`);
   }
 });
 
-test('all 27 synthetic example fixtures validate and reject injected extra fields', () => {
-  assert.equal(examplesDocument.calls.length, 27);
+test('all 28 synthetic example fixtures validate and reject injected extra fields', () => {
+  assert.equal(examplesDocument.calls.length, 28);
   const exampleNames = new Set(examplesDocument.calls.map((c) => c.name));
-  assert.equal(exampleNames.size, 27);
+  assert.equal(exampleNames.size, 28);
 
   for (const call of examplesDocument.calls) {
     const ok = validateToolInput(call.name, call.arguments);

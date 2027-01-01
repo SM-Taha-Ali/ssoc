@@ -1,0 +1,11 @@
+{
+  "name": "ssoc",
+  "description": "SSOC sales operations: dynamic playbooks, semantic qualification, approval-first outreach, and authenticated MCP.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Start my sales day",
+    "Check pending approvals and overdue commitments in SSOC",
+    "Qualify this buyer brief using the latest SSOC qualification playbook",
+    "Draft a natural follow-up for an engaged opportunity for my review"
+  ]
+}

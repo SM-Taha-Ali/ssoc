@@ -1,0 +1,7 @@
+{
+  "release": "2027.01.01",
+  "pluginVersion": "1.0.0",
+  "minPluginVersion": "1.0.0",
+  "publishedAt": "2027-01-01T12:30:00Z",
+  "notes": "Initial dynamic intelligence release extracted from the nine SSOC v2 skills."
+}

@@ -1,5 +1,8 @@
 import {
+  compareSemver,
+  getPlaybookById,
   getRequiredScope,
+  intelligenceBundle,
   validateToolInput,
   validateToolOutput,
   type Money,
@@ -392,9 +395,85 @@ export class ToolService {
         return this.handleMetrics(args, principal, org, member, traceId, now);
       case 'ssoc_brief':
         return this.handleBrief(args, principal, org, member, traceId, now);
+      case 'ssoc_playbook':
+        return this.handlePlaybook(args, principal, traceId, now);
       default:
         throw new DomainError('NOT_FOUND', `Unhandled tool: ${toolName}`);
     }
+  }
+
+  private getIntelligence() {
+    return this.config.intelligenceProvider ? this.config.intelligenceProvider() : intelligenceBundle;
+  }
+
+  private async handlePlaybook(
+    args: Record<string, unknown>,
+    principal: Principal,
+    traceId: string,
+    now: Date
+  ) {
+    const id = args.playbook as string;
+    const knownVersion = args.knownVersion as string | undefined;
+    const clientVersion = args.clientVersion as string | undefined;
+    const bundle = this.getIntelligence();
+    const entry = getPlaybookById(id, bundle);
+    if (!entry) {
+      throw new DomainError('NOT_FOUND', `Playbook "${id}" not found in intelligence release ${bundle.release}`);
+    }
+
+    if (clientVersion && principal.tokenId) {
+      await this.storage.oauthTokens.updateOne(
+        { _id: principal.tokenId },
+        { $set: { lastClientVersion: clientVersion.slice(0, 40), lastMcpActivityAt: now } }
+      );
+    }
+
+    const incompatible = Boolean(clientVersion && compareSemver(clientVersion, entry.minPluginVersion) < 0);
+    if (incompatible) {
+      return {
+        traceId,
+        asOf: iso(now),
+        id: entry.id,
+        skill: entry.skill,
+        title: entry.title,
+        version: entry.version,
+        release: bundle.release,
+        changed: true,
+        digest: entry.digest,
+        dependencies: entry.dependencies,
+        changelog: entry.changelog,
+        compatibility: {
+          status: 'update_required',
+          minPluginVersion: entry.minPluginVersion,
+          clientVersion,
+          message: `Plugin v${clientVersion} is incompatible with playbook ${entry.id}@${entry.version} (requires plugin >= v${entry.minPluginVersion}). Update the SSOC plugin before continuing.`
+        }
+      };
+    }
+
+    const changed = !knownVersion || knownVersion !== entry.version;
+    const out: Record<string, unknown> = {
+      traceId,
+      asOf: iso(now),
+      id: entry.id,
+      skill: entry.skill,
+      title: entry.title,
+      version: entry.version,
+      release: bundle.release,
+      changed,
+      digest: entry.digest,
+      dependencies: entry.dependencies,
+      changelog: entry.changelog,
+      compatibility: {
+        status: 'ok',
+        minPluginVersion: entry.minPluginVersion,
+        ...(clientVersion ? { clientVersion } : {})
+      }
+    };
+    if (changed) {
+      out.content = entry.content;
+    }
+    return out;
   }
 
   private async handleContext(
@@ -404,19 +483,36 @@ export class ToolService {
     traceId: string,
     now: Date
   ) {
-    const campaigns = await this.storage.campaigns
-      .find({ orgId: org._id, active: true })
-      .sort({ createdAt: 1 })
-      .toArray();
-    const { capacity } = await this.computeMemberCapacity(org, member, now);
-    const allowed = [...principal.scopes];
-    return {
+    const localDate = formatDateInZone(now, member.zone);
+    const [campaigns, freshRows, activeRun, coverActive, capData] = await Promise.all([
+      this.storage.campaigns.find({ orgId: org._id, active: true }).sort({ createdAt: 1 }).toArray(),
+      this.storage.freshness.find({ orgId: org._id }).toArray(),
+      this.storage.runs.findOne({ orgId: org._id, memberId: member._id, day: localDate }),
+      this.storage.coverages.findOne({
+        orgId: org._id,
+        toMemberId: member._id,
+        status: 'accepted',
+        start: { $lte: now },
+        end: { $gt: now }
+      }),
+      this.computeMemberCapacity(org, member, now)
+    ]);
+    const bundle = this.getIntelligence();
+    const inboxFresh = freshRows.find((f) => f.source === 'inbox');
+    const calFresh = freshRows.find((f) => f.source === 'calendar');
+    const lastOk = freshRows
+      .filter((f) => f.status === 'ok' && f.lastSuccessAt)
+      .sort((a, b) => (b.lastSuccessAt?.getTime() ?? 0) - (a.lastSuccessAt?.getTime() ?? 0))[0]?.lastSuccessAt;
+
+    const out: Record<string, unknown> = {
       traceId,
       asOf: iso(now),
       org: org._id,
       member: member._id,
       role: member.role,
       zone: member.zone,
+      localDate,
+      operatingMode: org.simulationMode ? 'simulation' : 'live',
       policyVersion: org.policyVersion,
       campaigns: campaigns.map((c) => ({
         id: c._id,
@@ -427,11 +523,46 @@ export class ToolService {
         exclusions: c.stopRule,
         cap: c.budgetMinutes
       })),
-      capacity,
-      allowed,
+      capacity: capData.capacity,
+      allowed: [...principal.scopes],
       profile: org.profile,
-      rules: org.rules
+      rules: org.rules,
+      intelligence: {
+        release: bundle.release,
+        minPluginVersion: bundle.minPluginVersion,
+        digest: bundle.digest,
+        playbooks: bundle.playbooks.map((p) => ({
+          id: p.id,
+          skill: p.skill,
+          version: p.version,
+          digest: p.digest
+        }))
+      },
+      sync: {
+        inbox: inboxFresh?.status ?? 'disconnected',
+        calendar: calFresh?.status ?? 'disconnected',
+        ...(lastOk ? { lastSuccessAt: iso(lastOk) } : {})
+      },
+      leave: {
+        away: capData.onLeave,
+        coverActive: Boolean(coverActive)
+      },
+      connections: {
+        hostDispatchEnabled: principal.dispatchEnabled,
+        verifiedSenders: member.senderBindings.filter((s) => s.verified).length
+      }
     };
+    if (principal.clientId) out.hostClient = principal.clientId;
+    if (activeRun) {
+      out.activeRun = {
+        id: activeRun._id,
+        day: activeRun.day,
+        status: activeRun.status,
+        step: activeRun.step,
+        version: activeRun.version
+      };
+    }
+    return out;
   }
 
   private async handleQueue(
@@ -1456,6 +1587,7 @@ export class ToolService {
               claim: f.claim,
               limitation: f.limitation,
               provenance: 'model_reported',
+              playbookVersion: args.playbookVersion as string | undefined,
               actorMemberId: member._id,
               createdAt: now
             },
@@ -1609,6 +1741,7 @@ export class ToolService {
                 decision: args.decision as string,
                 result: gateEval.result,
                 reason: rationale,
+                playbookVersion: args.playbookVersion as string | undefined,
                 recordedAt: now,
                 actorMemberId: member._id
               },
@@ -2068,6 +2201,7 @@ export class ToolService {
             assets,
             previousId: args.previous as string | undefined,
             termsId,
+            playbookVersion: args.playbookVersion as string | undefined,
             digest,
             threadWatermark: deal.threadWatermark,
             gate: { mode: gate.mode, reason: gate.reason, checked: now },
@@ -2812,6 +2946,7 @@ export class ToolService {
             expiry: args.expiry as string,
             state,
             evidenceId: args.evidenceId as string | undefined,
+            playbookVersion: args.playbookVersion as string | undefined,
             acceptedAt: state === 'accepted' ? now : undefined,
             createdByMemberId: member._id,
             version: 1,

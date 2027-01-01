@@ -168,6 +168,193 @@
               "maxLength": 4000
             },
             "maxItems": 100
+          },
+          "localDate": {
+            "type": "string",
+            "format": "date",
+            "minLength": 10,
+            "maxLength": 10
+          },
+          "operatingMode": {
+            "type": "string",
+            "enum": [
+              "simulation",
+              "live"
+            ]
+          },
+          "hostClient": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "intelligence": {
+            "type": "object",
+            "properties": {
+              "release": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "minPluginVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "digest": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "playbooks": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "skill": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    },
+                    "digest": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "skill",
+                    "version",
+                    "digest"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "release",
+              "minPluginVersion",
+              "digest",
+              "playbooks"
+            ],
+            "additionalProperties": false
+          },
+          "sync": {
+            "type": "object",
+            "properties": {
+              "inbox": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "stale",
+                  "disconnected"
+                ]
+              },
+              "calendar": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "stale",
+                  "disconnected"
+                ]
+              },
+              "lastSuccessAt": {
+                "type": "string",
+                "format": "date-time",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "inbox",
+              "calendar"
+            ],
+            "additionalProperties": false
+          },
+          "activeRun": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "day": {
+                "type": "string",
+                "format": "date",
+                "minLength": 10,
+                "maxLength": 10
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "running",
+                  "partial",
+                  "complete"
+                ]
+              },
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "id",
+              "day",
+              "status",
+              "step",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "leave": {
+            "type": "object",
+            "properties": {
+              "away": {
+                "type": "boolean"
+              },
+              "coverActive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "away",
+              "coverActive"
+            ],
+            "additionalProperties": false
+          },
+          "connections": {
+            "type": "object",
+            "properties": {
+              "hostDispatchEnabled": {
+                "type": "boolean"
+              },
+              "verifiedSenders": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "hostDispatchEnabled",
+              "verifiedSenders"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -1900,6 +2087,11 @@
               "additionalProperties": false
             },
             "maxItems": 100
+          },
+          "playbookVersion": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
           }
         },
         "required": [
@@ -2088,6 +2280,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
+          },
+          "playbookVersion": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
           }
         },
         "required": [
@@ -2754,6 +2951,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160
+          },
+          "playbookVersion": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
           }
         },
         "required": [
@@ -3604,6 +3806,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160
+          },
+          "playbookVersion": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
           }
         },
         "required": [
@@ -4561,6 +4768,168 @@
           "items",
           "blockers",
           "summary"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_playbook",
+      "description": "Retrieve the latest reviewed SSOC sales methodology playbook dynamically. Supports conditional knownVersion retrieval and plugin compatibility checks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "playbook": {
+            "type": "string",
+            "enum": [
+              "daily-operations",
+              "market-research",
+              "prospect-discovery",
+              "qualification",
+              "outreach",
+              "communication",
+              "demonstration",
+              "conversation",
+              "closing"
+            ]
+          },
+          "knownVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "clientVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "playbook"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "skill": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "release": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          },
+          "dependencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "maxItems": 20
+          },
+          "changelog": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            },
+            "maxItems": 50
+          },
+          "compatibility": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "update_required"
+                ]
+              },
+              "minPluginVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "clientVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "status",
+              "minPluginVersion"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "traceId",
+          "asOf",
+          "id",
+          "skill",
+          "title",
+          "version",
+          "release",
+          "changed",
+          "digest",
+          "dependencies",
+          "changelog",
+          "compatibility"
         ],
         "additionalProperties": false
       },

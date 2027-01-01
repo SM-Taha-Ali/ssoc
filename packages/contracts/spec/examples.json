@@ -366,6 +366,14 @@
       "arguments": {
         "day": "2027-01-04"
       }
+    },
+    {
+      "name": "ssoc_playbook",
+      "arguments": {
+        "playbook": "qualification",
+        "knownVersion": "0.9.0",
+        "clientVersion": "1.0.0"
+      }
     }
   ]
 }

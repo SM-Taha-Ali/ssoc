@@ -57,6 +57,47 @@ export const examplesDocument: ExamplesDocument = JSON.parse(
 
 export const indexMarkdown: string = readFileSync(resolve(SPEC_DIR, 'INDEX.md'), 'utf8');
 
+export interface PlaybookEntry {
+  id: string;
+  skill: string;
+  title: string;
+  version: string;
+  minPluginVersion: string;
+  publishedAt: string;
+  dependencies: string[];
+  changelog: string[];
+  digest: string;
+  content: string;
+}
+
+export interface IntelligenceBundle {
+  release: string;
+  pluginVersion: string;
+  minPluginVersion: string;
+  publishedAt: string;
+  digest: string;
+  notes: string;
+  playbooks: PlaybookEntry[];
+}
+
+export const intelligenceBundle: IntelligenceBundle = JSON.parse(
+  readFileSync(resolve(SPEC_DIR, 'intelligence.json'), 'utf8')
+);
+
+export function compareSemver(a: string, b: string): number {
+  const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+export function getPlaybookById(id: string, bundle: IntelligenceBundle = intelligenceBundle): PlaybookEntry | undefined {
+  return bundle.playbooks.find((p) => p.id === id);
+}
+
 /**
  * Derive tool -> required scope map directly from contracts/spec/INDEX.md
  * so contracts, scopes, and runtime enforcement cannot drift.

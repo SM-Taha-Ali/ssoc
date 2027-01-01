@@ -1,4 +1,4 @@
-import type { Role, ToolScope } from '@ssoc/contracts';
+import type { IntelligenceBundle, Role, ToolScope } from '@ssoc/contracts';
 
 export interface ServiceConfig {
   baseUrl: string;
@@ -11,6 +11,7 @@ export interface ServiceConfig {
   attemptTtlSeconds: number;
   inviteTtlSeconds: number;
   clock?: () => Date;
+  intelligenceProvider?: () => IntelligenceBundle;
 }
 
 export function defaultServiceConfig(overrides?: Partial<ServiceConfig>): ServiceConfig {
@@ -24,7 +25,8 @@ export function defaultServiceConfig(overrides?: Partial<ServiceConfig>): Servic
     grantTtlSeconds: overrides?.grantTtlSeconds ?? 60 * 60 * 24, // 24 hours
     attemptTtlSeconds: overrides?.attemptTtlSeconds ?? 120, // 2 minutes
     inviteTtlSeconds: overrides?.inviteTtlSeconds ?? 60 * 60 * 72, // 72 hours
-    clock: overrides?.clock
+    clock: overrides?.clock,
+    intelligenceProvider: overrides?.intelligenceProvider
   };
 }
 

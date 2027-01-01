@@ -149,6 +149,9 @@ export interface OAuthTokenDoc {
   orgId: string;
   memberId: string;
   dispatchEnabled: boolean;
+  lastMcpActivityAt?: Date;
+  lastClientVersion?: string;
+  lastMcpError?: string;
   accessExpiresAt: Date;
   refreshExpiresAt: Date;
   rotatedAt?: Date;
@@ -273,6 +276,7 @@ export interface EvidenceDoc {
   channel?: string;
   providerEvent?: string;
   status?: string;
+  playbookVersion?: string;
   actorMemberId: string;
   createdAt: Date;
 }
@@ -311,6 +315,7 @@ export interface DealDoc {
     decision: string;
     result: 'qualified' | 'hold' | 'disqualified';
     reason: string;
+    playbookVersion?: string;
     recordedAt: Date;
     actorMemberId: string;
   };
@@ -381,6 +386,7 @@ export interface DraftDoc {
   assets: Array<{ id: string; version: number }>;
   previousId?: string;
   termsId?: string;
+  playbookVersion?: string;
   digest: string;
   threadWatermark: number;
   gate: {
@@ -471,6 +477,7 @@ export interface TermsDoc {
   expiry: string;
   state: 'draft' | 'accepted' | 'declined' | 'superseded';
   evidenceId?: string;
+  playbookVersion?: string;
   acceptedAt?: Date;
   createdByMemberId: string;
   version: number;

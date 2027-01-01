@@ -189,3 +189,10 @@ Read the latest persisted daily checkpoint and current exceptions even when anot
 Input  `day:date`
 
 Result  `state:missing|running|partial|complete items:*item blockers:*str summary lastSync?:dt`
+
+### ssoc_playbook · read
+Retrieve the latest reviewed SSOC sales methodology playbook dynamically with conditional knownVersion and compatibility checks.
+
+Input  `playbook:id knownVersion?:str clientVersion?:str`
+
+Result  `id:id skill:str title:str version:str release:str changed:bool digest:str content?:str dependencies:*id changelog:*str compatibility:object`

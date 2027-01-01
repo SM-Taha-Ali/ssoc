@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { apiFetch, formatMoney, humanizeSummary, initials, stageColor, stageLabel, uuid } from './api';
+import { ConnectedAgentsTab, type GrantRecord } from './ConnectedAgentsTab';
 
 export function CompanyPage() {
   const { id } = useParams();
@@ -218,6 +219,7 @@ export function ReportsPage() {
     queryFn: () => apiFetch<{
       totalDeals: number;
       stages: Record<string, number>;
+      byPlaybookVersion?: Record<string, { qualified: number; hold: number; disqualified: number; won: number; note: string }>;
       collectedByCurrency: Array<{ minor: number; currency: string }>;
       pendingByCurrency: Array<{ minor: number; currency: string }>;
       reversedByCurrency: Array<{ minor: number; currency: string }>;
@@ -264,6 +266,27 @@ export function ReportsPage() {
           </table>
         )}
       </div>
+
+      {data.byPlaybookVersion && Object.keys(data.byPlaybookVersion).length > 0 && (
+        <div className="panel panel-pad" style={{ marginBottom: 20 }}>
+          <h2>Outcomes by playbook version</h2>
+          <p className="row-sub" style={{ marginTop: 0 }}>Compare methodology versions only at equal cohort maturity. Small samples are directional only.</p>
+          <table className="data-table">
+            <thead><tr><th>Playbook version</th><th>Qualified</th><th>Hold</th><th>Disqualified</th><th>Won</th></tr></thead>
+            <tbody>
+              {Object.entries(data.byPlaybookVersion).sort(([a], [b]) => a.localeCompare(b)).map(([ver, stats]) => (
+                <tr key={ver}>
+                  <td><code>{ver}</code></td>
+                  <td className="tabular">{stats.qualified}</td>
+                  <td className="tabular">{stats.hold}</td>
+                  <td className="tabular">{stats.disqualified}</td>
+                  <td className="tabular">{stats.won}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="alert warn">
         <b>Accounting disclosures:</b> {data.limitations.join(' ')}
@@ -427,9 +450,11 @@ export function SettingsPage() {
     queryFn: () => apiFetch<{
       organization: { name: string; slug: string; timezone: string; simulationMode: boolean; policyVersion: string; dailyCapacityMinutes: number; maxActiveDeals: number; maxNewDecisions: number; maxProjectHours: number; permittedChannels: string[] };
       mcpEndpoint: string;
+      intelligence?: { release: string; pluginVersion: string; minPluginVersion: string; digest: string; playbookCount: number };
+      pluginDownloads?: { codex: string; claude: string; antigravity: string; skillsOnly: string };
       members: Array<{ id: string; name: string; email: string; role: string; status: string; zone: string; dailyMinutes: number; senderBindings: Array<{ id: string; channel: string; address: string; verified: boolean }> }>;
       invitations: Array<{ id: string; email: string; role: string; expiresAt: string; acceptedAt?: string; revokedAt?: string }>;
-      grants: Array<{ id: string; clientId: string; scopes: string[]; dispatchEnabled: boolean; accessExpiresAt: string }>;
+      grants: GrantRecord[];
       coverages: Array<{ _id: string; status: string; start: string; end: string; dealIds: string[] }>;
     }>('/v2/settings')
   });
@@ -443,17 +468,6 @@ export function SettingsPage() {
     });
     setInviteUrl(res.inviteUrl);
     setInviteEmail('');
-    await qc.invalidateQueries({ queryKey: ['settings'] });
-  }
-
-  async function revokeGrant(id: string) {
-    await apiFetch(`/v2/workspaces/grants/${id}`, { method: 'DELETE' });
-    setMsg('MCP host grant revoked.');
-    await qc.invalidateQueries({ queryKey: ['settings'] });
-  }
-
-  async function toggleDispatch(id: string, enabled: boolean) {
-    await apiFetch(`/v2/workspaces/grants/${id}/dispatch`, { method: 'PATCH', json: { enabled } });
     await qc.invalidateQueries({ queryKey: ['settings'] });
   }
 
@@ -522,39 +536,13 @@ export function SettingsPage() {
       )}
 
       {tab === 'agents' && (
-        <div style={{ display: 'grid', gap: 16 }}>
-          <div className="panel panel-pad">
-            <h2>MCP connector endpoint</h2>
-            <p className="row-sub" style={{ marginTop: 0 }}>
-              Use OAuth 2.1 with PKCE S256. Each member authorizes their own host separately — never share tokens.
-            </p>
-            <code style={{ display: 'block', padding: '10px 12px', background: 'var(--subtle)', borderRadius: 6, border: '1px solid var(--border)' }}>
-              {data.mcpEndpoint}
-            </code>
-          </div>
-          <div className="panel table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Client ID</th><th>Scopes</th><th>Dispatch</th><th>Expires</th><th>Actions</th></tr></thead>
-              <tbody>
-                {data.grants.length === 0 ? (
-                  <tr><td colSpan={5} className="row-sub">No active MCP OAuth grants.</td></tr>
-                ) : data.grants.map((g) => (
-                  <tr key={g.id}>
-                    <td><code>{g.clientId}</code></td>
-                    <td className="row-sub">{g.scopes.join(', ')}</td>
-                    <td>
-                      <button type="button" className="btn" onClick={() => void toggleDispatch(g.id, !g.dispatchEnabled)}>
-                        {g.dispatchEnabled ? 'Enabled (click to pause)' : 'Paused (enable)'}
-                      </button>
-                    </td>
-                    <td className="tabular row-sub">{new Date(g.accessExpiresAt).toLocaleString()}</td>
-                    <td><button type="button" className="btn btn-danger" onClick={() => void revokeGrant(g.id)}>Revoke</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ConnectedAgentsTab
+          mcpEndpoint={data.mcpEndpoint}
+          intelligence={data.intelligence}
+          pluginDownloads={data.pluginDownloads}
+          grants={data.grants}
+          onRefresh={async () => { await qc.invalidateQueries({ queryKey: ['settings'] }); }}
+        />
       )}
 
       {tab === 'policy' && (

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ssoc": {
+      "type": "http",
+      "url": "https://ssoc-quminai.vercel.app/mcp"
+    }
+  }
+}

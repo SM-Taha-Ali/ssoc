@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { ALL_SCOPES, type ToolScope } from '@ssoc/contracts';
+import { ALL_SCOPES, compareSemver, intelligenceBundle, type ToolScope } from '@ssoc/contracts';
 import { DomainError, formatDateInZone, sumMoneyByCurrency } from '@ssoc/domain';
 import {
   newId,
@@ -351,6 +351,12 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       }
 
       if (req.method === 'POST') {
+        const clientVer = typeof req.headers['x-ssoc-plugin-version'] === 'string'
+          ? req.headers['x-ssoc-plugin-version']
+          : undefined;
+        if (principal.tokenId) {
+          void services.oauth.touchTokenActivity(principal.tokenId, clientVer);
+        }
         await handleMcpHttpRequest(services, principal, req, res, req.body);
         return;
       }
@@ -994,18 +1000,33 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       const pending = payments.filter((x) => x.status === 'pending');
       const reversed = payments.filter((x) => x.status === 'reversed');
       const stages: Record<string, number> = {};
+      const byPlaybookVersion: Record<string, { qualified: number; hold: number; disqualified: number; won: number; note: string }> = {};
       for (const d of deals) {
         stages[d.stage] = (stages[d.stage] ?? 0) + 1;
+        const pv = d.qualification?.playbookVersion ?? 'unpinned';
+        const bucket = (byPlaybookVersion[pv] ??= {
+          qualified: 0,
+          hold: 0,
+          disqualified: 0,
+          won: 0,
+          note: 'Compare only at equal cohort maturity; small samples are directional only.'
+        });
+        if (d.qualification?.result === 'qualified') bucket.qualified += 1;
+        if (d.qualification?.result === 'hold') bucket.hold += 1;
+        if (d.qualification?.result === 'disqualified') bucket.disqualified += 1;
+        if (d.stage === 'won' || d.stage === 'handed_over') bucket.won += 1;
       }
       res.json({
         totalDeals: deals.length,
         stages,
+        byPlaybookVersion,
         collectedByCurrency: sumMoneyByCurrency(verified.map((x) => x.amount)),
         pendingByCurrency: sumMoneyByCurrency(pending.map((x) => x.amount)),
         reversedByCurrency: sumMoneyByCurrency(reversed.map((x) => x.amount)),
         limitations: [
           'Currencies are reported separately and never summed without an explicit dated exchange rate.',
-          'Only independently verified cleared payments count as collected revenue.'
+          'Only independently verified cleared payments count as collected revenue.',
+          'Playbook version comparisons require sufficient sample size and equal cohort age.'
         ]
       });
     })
@@ -1031,19 +1052,74 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireSession,
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
-      const [org, members, invitations, tokens, capabilities, coverages] = await Promise.all([
+      const [org, members, invitations, tokens, clients, capabilities, coverages] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.memberships.find({ orgId: p.orgId }).toArray(),
         services.storage.invitations.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
         services.storage.oauthTokens
-          .find({ orgId: p.orgId, revokedAt: { $exists: false }, rotatedAt: { $exists: false } })
+          .find({ orgId: p.orgId, rotatedAt: { $exists: false } })
+          .sort({ createdAt: -1 })
+          .limit(50)
           .toArray(),
+        services.storage.oauthClients.find({}).toArray(),
         services.storage.hostCapabilities.find({ orgId: p.orgId }).toArray(),
         services.storage.coverages.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray()
       ]);
+      const clientMap = new Map(clients.map((c) => [c._id, c.clientName]));
+      const memberMap = new Map(members.map((m) => [m._id, m]));
+      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
+      const nowMs = Date.now();
+      const grants = tokens.map((t) => {
+        const mem = memberMap.get(t.memberId);
+        let connectionState:
+          | 'not_configured'
+          | 'authorization_pending'
+          | 'authorized'
+          | 'connection_verified'
+          | 'reauthorization_required'
+          | 'update_required'
+          | 'connection_failed' = 'authorized';
+        if (t.revokedAt || t.refreshExpiresAt.getTime() <= nowMs) {
+          connectionState = 'reauthorization_required';
+        } else if (t.lastClientVersion && compareSemver(t.lastClientVersion, intel.minPluginVersion) < 0) {
+          connectionState = 'update_required';
+        } else if (t.lastMcpError) {
+          connectionState = 'connection_failed';
+        } else if (t.lastMcpActivityAt) {
+          connectionState = 'connection_verified';
+        }
+        return {
+          id: t._id,
+          clientId: t.clientId,
+          clientName: clientMap.get(t.clientId) ?? t.clientId,
+          memberId: t.memberId,
+          memberName: mem?.name ?? t.memberId,
+          memberEmail: mem?.email ?? '',
+          scopes: t.scopes,
+          dispatchEnabled: t.dispatchEnabled,
+          accessExpiresAt: t.accessExpiresAt,
+          revokedAt: t.revokedAt,
+          lastMcpActivityAt: t.lastMcpActivityAt,
+          lastClientVersion: t.lastClientVersion,
+          connectionState
+        };
+      });
       res.json({
         organization: org,
         mcpEndpoint: services.config.mcpResourceUrl,
+        intelligence: {
+          release: intel.release,
+          pluginVersion: intel.pluginVersion,
+          minPluginVersion: intel.minPluginVersion,
+          digest: intel.digest,
+          playbookCount: intel.playbooks.length
+        },
+        pluginDownloads: {
+          codex: '/plugins/ssoc-codex.zip',
+          claude: '/plugins/ssoc-claude.zip',
+          antigravity: '/plugins/ssoc-antigravity.zip',
+          skillsOnly: '/plugins/ssoc-skills-bundle.zip'
+        },
         members: members.map((m) => ({
           id: m._id,
           name: m.name,
@@ -1065,14 +1141,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
           revokedAt: i.revokedAt,
           acceptedAt: i.acceptedAt
         })),
-        grants: tokens.map((t) => ({
-          id: t._id,
-          clientId: t.clientId,
-          memberId: t.memberId,
-          scopes: t.scopes,
-          dispatchEnabled: t.dispatchEnabled,
-          accessExpiresAt: t.accessExpiresAt
-        })),
+        grants,
         capabilities,
         coverages
       });
