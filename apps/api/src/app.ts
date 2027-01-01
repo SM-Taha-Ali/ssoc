@@ -249,7 +249,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         if (isJson) {
           res.json({ redirectTo: u.toString() });
         } else {
-          res.redirect(u.toString());
+          res.redirect(303, u.toString());
         }
         return;
       }
@@ -276,7 +276,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       if (isJson) {
         res.json({ code, state, redirectTo: u.toString() });
       } else {
-        res.redirect(u.toString());
+        res.redirect(303, u.toString());
       }
     })
   );
