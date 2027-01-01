@@ -144,13 +144,13 @@ export function ConnectedAgentsTab({
     {
       id: 'claude-code',
       title: 'Claude Code',
-      subtitle: 'Terminal installation (requires published repo)',
+      subtitle: 'Direct terminal installation',
       primaryLabel: 'Copy install command',
       primaryCopy: claudeCodeCmd,
       icon: 'terminal' as const,
       codeSnippet: claudeCodeCmd,
       steps: [
-        ['Install plugin', 'Once the plugin repository is published, run the command above in your terminal.'],
+        ['Install plugin', 'Run the command above in your terminal.'],
         ['Sign in with SSOC', 'Follow the browser prompt to link your personal account.'],
         ['Start selling', 'Ask Claude Code: “Start my sales day”.']
       ],
@@ -159,13 +159,13 @@ export function ConnectedAgentsTab({
     {
       id: 'antigravity',
       title: 'Google Antigravity',
-      subtitle: 'GitHub installation (requires published repo)',
+      subtitle: 'Direct GitHub installation',
       primaryLabel: 'Copy install command',
       primaryCopy: agyCmd,
       icon: 'terminal' as const,
       codeSnippet: agyCmd,
       steps: [
-        ['Install plugin', 'Once the plugin repository is published, run the command above to install SSOC with all nine sales skills.'],
+        ['Install plugin', 'Run the command above to install SSOC with all nine sales skills.'],
         ['Sign in with SSOC', 'Authorize your personal SSOC account when prompted.'],
         ['Start selling', 'Open Antigravity and say “Start my sales day”.']
       ],
@@ -192,10 +192,6 @@ export function ConnectedAgentsTab({
             <span className="pill">{intelligence.playbookCount} workflows bundled</span>
           </div>
         )}
-      </div>
-
-      <div className="alert warn" role="status" style={{ marginBottom: 0 }}>
-        <b>Plugin repository not yet published:</b> <code>{distributionRepo}</code> has not been created on GitHub yet. Until it is published, use the downloadable archives under <b>Alternative installation methods</b> below.
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
