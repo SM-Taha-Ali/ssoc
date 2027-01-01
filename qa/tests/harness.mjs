@@ -137,6 +137,17 @@ export async function createTestHarness(options = {}) {
     return { isError: false, data: result?.structuredContent, text: result?.content?.[0]?.text, raw: res };
   }
 
+  async function approveBusinessContext(owner, positioning = 'Approved test workspace positioning.') {
+    const r = await api('/v2/workspaces/policy', {
+      method: 'PATCH',
+      cookie: owner.cookie,
+      csrf: owner.csrf,
+      body: { positioning, approveBusinessContext: true }
+    });
+    if (r.status !== 200) throw new Error(`approveBusinessContext failed: ${r.status} ${r.text}`);
+    return r.json;
+  }
+
   return {
     storage,
     services,
@@ -147,6 +158,7 @@ export async function createTestHarness(options = {}) {
     advanceMinutes,
     registerAndLogin,
     authorizeOAuthClient,
+    approveBusinessContext,
     mcpCall,
     mcpTool,
     close

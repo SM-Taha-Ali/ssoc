@@ -442,7 +442,7 @@
               "readiness": {
                 "type": "object",
                 "properties": {
-                  "businessContext": { "type": "string", "enum": ["not_started", "draft", "approved"] },
+                  "businessContext": { "type": "string", "enum": ["not_started", "draft", "pending_review", "approved"] },
                   "assistantConnectivity": { "type": "string", "enum": ["disconnected", "connected"] },
                   "marketResearch": { "type": "string", "enum": ["none", "recorded"] },
                   "campaignReadiness": { "type": "string", "enum": ["missing", "pending_review", "active", "ended"] },
@@ -470,7 +470,7 @@
             "type": "object",
             "properties": {
               "version": { "type": "integer", "minimum": 0 },
-              "status": { "type": "string", "enum": ["unconfigured", "draft", "approved"] },
+              "status": { "type": "string", "enum": ["unconfigured", "draft", "pending_review", "approved"] },
               "summary": { "type": "string", "maxLength": 1500 },
               "updatedAt": { "type": "string", "maxLength": 80 },
               "sectionsAvailable": {
@@ -5245,7 +5245,7 @@
           "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
           "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
           "version": { "type": "integer", "minimum": 0 },
-          "status": { "type": "string", "enum": ["unconfigured", "draft", "approved"] },
+          "status": { "type": "string", "enum": ["unconfigured", "draft", "pending_review", "approved"] },
           "updatedAt": { "type": "string", "maxLength": 80 },
           "summary": { "type": "string", "maxLength": 1500 },
           "readiness": { "type": "object" },

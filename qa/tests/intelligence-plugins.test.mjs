@@ -66,6 +66,7 @@ test('Dynamic intelligence (Tests A, B, C, D, F, G, H): context release, live pl
     assert.equal(pbSame.data.content, undefined);
 
     // Pin qualification version 1.0.0 on a real deal
+    await h.approveBusinessContext(taha);
     const cmp = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'C', market: 'US', segment: 'A', route: 'Intake', buyerRole: 'Ops', offer: 'Pilot', sourcePermissions: ['p'], budgetMinutes: 45, stopRule: '0/10', active: true }

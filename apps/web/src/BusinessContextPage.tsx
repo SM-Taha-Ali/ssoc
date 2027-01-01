@@ -26,7 +26,7 @@ interface Readiness {
 interface BusinessContextData {
   organization: OrgSettingsDoc & {
     businessContextVersion?: number;
-    businessContextStatus?: 'unconfigured' | 'draft' | 'approved';
+    businessContextStatus?: 'unconfigured' | 'draft' | 'pending_review' | 'approved';
     businessContextUpdatedAt?: string;
     businessContext?: {
       executiveSummary?: string;
@@ -43,7 +43,15 @@ interface BusinessContextData {
   };
   currentUserRole: string;
   summary: { version: number; status: string; summary: string; updatedAt?: string; constraints: string[]; hasDraft: boolean; learningsCount: number };
-  readiness: Readiness;
+  readiness: {
+    businessContext: 'not_started' | 'draft' | 'pending_review' | 'approved';
+    assistantConnectivity: 'disconnected' | 'connected';
+    marketResearch: 'none' | 'recorded';
+    campaignReadiness: 'missing' | 'pending_review' | 'active' | 'ended';
+    prospectDiscovery: 'blocked_context' | 'needs_campaign' | 'ready';
+    liveOutreach: 'simulation' | 'blocked_channel' | 'ready';
+    dailyOperations: 'idle' | 'ready' | 'active_run';
+  };
   missing: string[];
   fieldMeta: Record<string, FieldMeta>;
   draftNotes: { answered: Record<string, string>; openQuestions: string[]; updatedAt: string } | null;
@@ -284,9 +292,36 @@ export function BusinessContextPage() {
           </div>
         </div>
         <span className={`pill ${readinessPill(readiness.businessContext)}`}>
-          {readiness.businessContext === 'approved' ? 'Approved context' : readiness.businessContext === 'draft' ? 'Onboarding draft' : 'Not started'}
+          {readiness.businessContext === 'approved'
+            ? 'Approved context'
+            : readiness.businessContext === 'pending_review'
+              ? 'Pending review'
+              : readiness.businessContext === 'draft'
+                ? 'Draft (not approved)'
+                : 'Not started'}
         </span>
       </div>
+
+      {isOwner && readiness.businessContext !== 'approved' && (
+        <div className="alert warn" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span>
+            <b>Explicit approval required:</b> Editing fields saves a draft only. Approve Business Context to enable prospect discovery and autonomous campaign planning.
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void savePatch({ approveBusinessContext: true })}
+          >
+            <Check size={14} /> Approve Business Context
+          </button>
+        </div>
+      )}
+
+      {readiness.businessContext === 'approved' && pendingProposals.length > 0 && (
+        <div className="alert ok">
+          Approved <b>v{summary.version}</b> remains active while <b>{pendingProposals.length}</b> proposed revision(s) await owner review below.
+        </div>
+      )}
 
       {msg && <div className="alert ok" role="status">{msg}</div>}
       {errMsg && <div className="alert bad" role="alert">{errMsg}</div>}

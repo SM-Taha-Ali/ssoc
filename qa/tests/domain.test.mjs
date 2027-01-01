@@ -15,6 +15,7 @@ test('Slice 03: idempotency KEY_REUSE, stale CAS, inbound pauses draft, stop sup
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { channel: 'test', address: 'taha@dom.test', label: 'Test', verified: true }
     });
+    await h.approveBusinessContext(taha);
     const cmp = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'C1', market: 'US', segment: 'Agency', route: 'Intake', buyerRole: 'Ops', offer: 'Pilot', sourcePermissions: ['public'], budgetMinutes: 45, stopRule: '0/10', active: true }

@@ -115,6 +115,8 @@ test('Slice 01: multi-tenant onboarding, invitations, cross-tenant NOT_FOUND, ro
     assert.equal(ws2.status, 201);
     assert.notEqual(ws2.json.orgId, org1);
 
+    await h.approveBusinessContext(taha);
+    await h.approveBusinessContext(carol);
     const cmp1 = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'C1', market: 'US', segment: 'Agency', route: 'Intake', buyerRole: 'Ops', offer: 'Pilot', sourcePermissions: ['public'], budgetMinutes: 45, stopRule: '0/10', active: true }

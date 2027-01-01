@@ -1247,7 +1247,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       ]);
       if (!org) throw new DomainError('NOT_FOUND', 'Workspace not found');
       const pendingConfigProposals = proposals.filter((x) => x.status === 'pending_owner_review').length;
-      const summary = buildBusinessContextSummary(org, learnings.length);
+      const summary = buildBusinessContextSummary(org, learnings.length, pendingConfigProposals);
       const onboarding = computeOnboardingReadiness(org, {
         connectedAgents,
         studies: studiesCount,
@@ -1272,6 +1272,16 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         versions,
         learnings
       });
+    })
+  );
+
+  app.post(
+    '/v2/business-context/migrate-legacy',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.migrateLegacyBusinessContext(getWebPrincipal(req));
+      res.json(result);
     })
   );
 

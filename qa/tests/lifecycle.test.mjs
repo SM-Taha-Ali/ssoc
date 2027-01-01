@@ -15,6 +15,7 @@ test('Slice 06: meeting conflicts, scope versions, payment verification/split/cu
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { channel: 'test', address: 'taha@lc.test', label: 'T', verified: true }
     });
+    await h.approveBusinessContext(taha);
     const cmp = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'C', market: 'US', segment: 'A', route: 'R', buyerRole: 'Ops', offer: 'Pilot', sourcePermissions: ['p'], budgetMinutes: 45, stopRule: '0/10', active: true }

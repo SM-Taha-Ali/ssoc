@@ -64,6 +64,7 @@ test('Slice 07: missed-run recovery, leave with accepted cover, and aged attempt
     assert.equal(brief.data.state, 'missing');
 
     // Taha creates deal & goes on leave nominating Hassan
+    await h.approveBusinessContext(taha);
     const cmp = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'C', market: 'US', segment: 'A', route: 'R', buyerRole: 'O', offer: 'P', sourcePermissions: ['p'], budgetMinutes: 45, stopRule: '0/10', active: true }

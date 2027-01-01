@@ -72,7 +72,7 @@ export interface OnboardingCounts {
 }
 
 export interface IndependentReadiness {
-  businessContext: 'not_started' | 'draft' | 'approved';
+  businessContext: 'not_started' | 'draft' | 'pending_review' | 'approved';
   assistantConnectivity: 'disconnected' | 'connected';
   marketResearch: 'none' | 'recorded';
   campaignReadiness: 'missing' | 'pending_review' | 'active' | 'ended';
@@ -115,11 +115,53 @@ export function isOrgProfileConfigured(org: OrganizationDoc): boolean {
   return hasServices || hasRealPositioning || hasRealProfile || hasSummary || hasCaps;
 }
 
-export function getBusinessContextStatus(org: OrganizationDoc): 'unconfigured' | 'draft' | 'approved' {
-  if (org.businessContextStatus === 'approved') return 'approved';
-  if (isOrgProfileConfigured(org)) return 'approved';
-  if (org.businessContextStatus === 'draft' || org.businessContext?.draftNotes) return 'draft';
+export type BusinessContextLifecycleStatus = 'unconfigured' | 'draft' | 'pending_review' | 'approved';
+
+export function isBusinessContextApproved(org: OrganizationDoc): boolean {
+  return org.businessContextStatus === 'approved' || Boolean(org.businessContextApprovedAt);
+}
+
+/**
+ * Strictly separates profile completeness from explicit owner approval.
+ * A previously approved org always stays 'approved' even while revisions await review.
+ */
+export function getBusinessContextStatus(
+  org: OrganizationDoc,
+  pendingConfigProposals = 0
+): BusinessContextLifecycleStatus {
+  if (isBusinessContextApproved(org)) return 'approved';
+  if (pendingConfigProposals > 0) return 'pending_review';
+  if (
+    org.businessContextStatus === 'draft' ||
+    Boolean(org.businessContext?.draftNotes) ||
+    isOrgProfileConfigured(org)
+  ) {
+    return 'draft';
+  }
   return 'unconfigured';
+}
+
+/**
+ * Explicit legacy migration policy:
+ * - Legacy orgs with onboardingCompletedAt are migrated to 'approved' with audit note.
+ * - Legacy orgs with populated fields but NO onboardingCompletedAt stay 'draft' (never auto-approved).
+ * - Empty legacy orgs remain 'unconfigured'.
+ */
+export function planLegacyBusinessContextMigration(org: OrganizationDoc): {
+  status: BusinessContextLifecycleStatus;
+  shouldApprove: boolean;
+  reason: string;
+} {
+  if (isBusinessContextApproved(org)) {
+    return { status: 'approved', shouldApprove: false, reason: 'already_approved' };
+  }
+  if (org.onboardingCompletedAt) {
+    return { status: 'approved', shouldApprove: true, reason: 'migrated_from_onboardingCompletedAt' };
+  }
+  if (isOrgProfileConfigured(org) || org.businessContext?.draftNotes) {
+    return { status: 'draft', shouldApprove: false, reason: 'populated_without_explicit_approval' };
+  }
+  return { status: 'unconfigured', shouldApprove: false, reason: 'empty_legacy_org' };
 }
 
 export function computeBusinessContextMissing(org: OrganizationDoc): string[] {
@@ -144,12 +186,18 @@ export function computeOnboardingReadiness(
   org: OrganizationDoc,
   counts: OnboardingCounts
 ): OnboardingReadiness {
-  const ctxStatus = getBusinessContextStatus(org);
+  const ctxStatus = getBusinessContextStatus(org, counts.pendingConfigProposals);
   const profileConfigured = ctxStatus === 'approved';
   const totalCampaigns = counts.totalCampaigns ?? counts.activeCampaigns;
 
   const businessContextState: IndependentReadiness['businessContext'] =
-    ctxStatus === 'approved' ? 'approved' : ctxStatus === 'draft' ? 'draft' : 'not_started';
+    ctxStatus === 'approved'
+      ? 'approved'
+      : ctxStatus === 'pending_review'
+        ? 'pending_review'
+        : ctxStatus === 'draft'
+          ? 'draft'
+          : 'not_started';
 
   const campaignReadiness: IndependentReadiness['campaignReadiness'] =
     counts.activeCampaigns > 0
@@ -244,10 +292,10 @@ export function computeOnboardingReadiness(
       done: profileConfigured,
       detail: profileConfigured
         ? `Approved v${org.businessContextVersion ?? 1} · ${org.services?.length ?? 0} offer(s)`
-        : counts.pendingConfigProposals > 0
+        : businessContextState === 'pending_review'
           ? `${counts.pendingConfigProposals} proposal(s) awaiting approval`
           : businessContextState === 'draft'
-            ? 'Onboarding draft in progress (resumable)'
+            ? 'Draft in progress — explicit owner approval required'
             : 'Complete via conversational onboarding or Business Context page'
     },
     {
@@ -313,9 +361,9 @@ export const BUSINESS_SECTION_NAMES = [
   'capacity'
 ] as const;
 
-export function buildBusinessContextSummary(org: OrganizationDoc, learningsCount = 0) {
+export function buildBusinessContextSummary(org: OrganizationDoc, learningsCount = 0, pendingConfigProposals = 0) {
   const bc = org.businessContext ?? {};
-  const status = getBusinessContextStatus(org);
+  const status = getBusinessContextStatus(org, pendingConfigProposals);
   const summary =
     bc.executiveSummary?.trim() ||
     org.positioning?.trim() ||

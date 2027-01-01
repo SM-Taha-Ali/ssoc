@@ -12,7 +12,13 @@ import {
 } from '@ssoc/domain';
 import { isDuplicateKeyError, type Storage, type MembershipDoc, type OrganizationDoc } from '@ssoc/storage';
 import { appendEventAndOutbox, newId, requireActiveMember, requireOrg } from './audit.js';
-import { buildBusinessContextPatch, buildContextSnapshot, isOrgProfileConfigured } from './onboarding.js';
+import {
+  buildBusinessContextPatch,
+  buildContextSnapshot,
+  isBusinessContextApproved,
+  isOrgProfileConfigured,
+  planLegacyBusinessContextMigration
+} from './onboarding.js';
 import type { ServiceConfig, WebSessionPrincipal } from './types.js';
 
 export class AuthService {
@@ -788,14 +794,42 @@ export class AuthService {
     const now = this.now();
     const org = await requireOrg(this.storage, principal.activeOrgId);
     const nextPolicyVersion = `pol_v${org.version + 1}`;
+    const wasApproved = isBusinessContextApproved(org);
+    const explicitApprove = patch.approveBusinessContext === true;
     const { mongoSet, changedSections } = buildBusinessContextPatch(org, patch, 'owner_confirmed', now.toISOString());
     // Allow direct owner-only top-level settings that live outside AI proposal whitelist
     for (const k of ['name', 'timezone', 'holidays', 'simulationMode'] as const) {
       if (k in patch) mongoSet[k] = patch[k];
     }
     const merged = { ...org, ...mongoSet, businessContext: mongoSet.businessContext } as OrganizationDoc;
-    const isNowConfigured = isOrgProfileConfigured(merged);
-    const nextCtxVersion = (org.businessContextVersion ?? 0) + (changedSections.length > 0 ? 1 : 0);
+    const isProfilePopulated = isOrgProfileConfigured(merged);
+    if (explicitApprove && !isProfilePopulated) {
+      throw new DomainError('INVALID_INPUT', 'Populate identity, positioning, capabilities, or offers before approving Business Context');
+    }
+    const nowApproved = wasApproved || explicitApprove;
+    const shouldBumpVersion = (nowApproved && (explicitApprove || changedSections.length > 0));
+    const nextCtxVersion = shouldBumpVersion
+      ? (org.businessContextVersion ?? 0) + 1
+      : (org.businessContextVersion ?? 0);
+
+    const statusSet: Record<string, unknown> = {};
+    if (explicitApprove) {
+      statusSet.businessContextStatus = 'approved';
+      statusSet.businessContextApprovedAt = org.businessContextApprovedAt ?? now;
+      statusSet.businessContextApprovedByMemberId = principal.memberId;
+      statusSet.onboardingCompletedAt = org.onboardingCompletedAt ?? now;
+      statusSet.businessContextUpdatedAt = now;
+      statusSet.businessContextVersion = Math.max(1, nextCtxVersion);
+    } else if (wasApproved) {
+      if (changedSections.length > 0) {
+        statusSet.businessContextUpdatedAt = now;
+        statusSet.businessContextVersion = Math.max(1, nextCtxVersion);
+      }
+    } else if (changedSections.length > 0) {
+      // Manual edits on an unapproved org move it to 'draft', never auto-'approved'.
+      statusSet.businessContextStatus = 'draft';
+      statusSet.businessContextUpdatedAt = now;
+    }
 
     await this.storage.organizations.updateOne(
       { _id: org._id },
@@ -803,25 +837,21 @@ export class AuthService {
         $set: {
           ...mongoSet,
           policyVersion: nextPolicyVersion,
-          ...(changedSections.length > 0
-            ? {
-                businessContextVersion: Math.max(1, nextCtxVersion),
-                businessContextUpdatedAt: now,
-                ...(isNowConfigured ? { businessContextStatus: 'approved', onboardingCompletedAt: org.onboardingCompletedAt ?? now } : {})
-              }
-            : {}),
+          ...statusSet,
           updatedAt: now
         },
         $inc: { version: 1 }
       }
     );
-    if (changedSections.length > 0 && isNowConfigured) {
+    if (shouldBumpVersion) {
       await this.storage.businessContextVersions.insertOne({
         _id: newId('bcv'),
         orgId: org._id,
         version: Math.max(1, nextCtxVersion),
-        summary: `Owner updated: ${changedSections.join(', ')}`,
-        changedSections,
+        summary: explicitApprove
+          ? 'Owner explicitly approved Business Context'
+          : `Owner updated: ${changedSections.join(', ')}`,
+        changedSections: explicitApprove && changedSections.length === 0 ? ['explicit_approval'] : changedSections,
         snapshot: buildContextSnapshot(merged),
         source: 'web',
         actorMemberId: principal.memberId,
@@ -832,20 +862,71 @@ export class AuthService {
       orgId: org._id,
       entityType: 'organization',
       entityId: org._id,
-      type: 'organization.policy_updated',
+      type: explicitApprove ? 'business_context.approved' : 'organization.policy_updated',
       actorMemberId: principal.memberId,
       actorRole: 'owner',
       source: 'web',
-      summary: `Policy updated to ${nextPolicyVersion}`,
+      summary: explicitApprove
+        ? `Business Context explicitly approved -> v${Math.max(1, nextCtxVersion)}`
+        : `Policy updated to ${nextPolicyVersion}`,
       revision: org.version + 1,
       at: now
     });
     return {
       orgId: org._id,
       policyVersion: nextPolicyVersion,
-      businessContextVersion: Math.max(org.businessContextVersion ?? 0, changedSections.length > 0 ? Math.max(1, nextCtxVersion) : 0),
+      businessContextStatus: nowApproved ? 'approved' : (changedSections.length > 0 ? 'draft' : (org.businessContextStatus ?? 'unconfigured')),
+      businessContextVersion: nextCtxVersion,
       version: org.version + 1
     };
+  }
+
+  async migrateLegacyBusinessContext(principal: WebSessionPrincipal) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can run Business Context migration');
+    }
+    const org = await requireOrg(this.storage, principal.activeOrgId);
+    const plan = planLegacyBusinessContextMigration(org);
+    const now = this.now();
+    if (plan.shouldApprove) {
+      const nextCtxVersion = Math.max(1, org.businessContextVersion ?? 1);
+      await this.storage.organizations.updateOne(
+        { _id: org._id },
+        {
+          $set: {
+            businessContextStatus: 'approved',
+            businessContextApprovedAt: org.onboardingCompletedAt ?? now,
+            businessContextApprovedByMemberId: principal.memberId,
+            businessContextMigrationNote: plan.reason,
+            businessContextVersion: nextCtxVersion,
+            updatedAt: now
+          }
+        }
+      );
+      await this.storage.businessContextVersions.updateOne(
+        { orgId: org._id, version: nextCtxVersion },
+        {
+          $setOnInsert: {
+            _id: newId('bcv'),
+            orgId: org._id,
+            version: nextCtxVersion,
+            summary: `Legacy migration (${plan.reason})`,
+            changedSections: ['legacy_migration'],
+            snapshot: buildContextSnapshot(org),
+            source: 'web',
+            actorMemberId: principal.memberId,
+            createdAt: now
+          }
+        },
+        { upsert: true }
+      );
+    } else if (plan.status === 'draft' && !org.businessContextStatus) {
+      await this.storage.organizations.updateOne(
+        { _id: org._id },
+        { $set: { businessContextStatus: 'draft', businessContextMigrationNote: plan.reason, updatedAt: now } }
+      );
+    }
+    return { orgId: org._id, ...plan };
   }
 
   async recordHostCapability(

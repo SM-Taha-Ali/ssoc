@@ -24,6 +24,7 @@ test('Slice 04: vertical proof — draft -> approve -> reserve -> consume once -
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { channel: 'test', address: 'taha@vp.test', label: 'Taha Test', verified: true }
     });
+    await h.approveBusinessContext(taha);
     const cmp = await h.api('/v2/workspaces/campaigns', {
       method: 'POST', cookie: taha.cookie, csrf: taha.csrf,
       body: { name: 'Pilot', market: 'US', segment: 'Agency', route: 'Intake', buyerRole: 'Ops', offer: 'Pilot', sourcePermissions: ['public'], budgetMinutes: 45, stopRule: '0/10', active: true }

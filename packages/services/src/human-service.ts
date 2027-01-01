@@ -877,6 +877,8 @@ export class HumanService {
               policyVersion: nextPolicyVersion,
               businessContextVersion: nextCtxVersion,
               businessContextStatus: 'approved',
+              businessContextApprovedAt: org.businessContextApprovedAt ?? now,
+              businessContextApprovedByMemberId: memberId,
               businessContextUpdatedAt: now,
               onboardingCompletedAt: org.onboardingCompletedAt ?? now,
               updatedAt: now

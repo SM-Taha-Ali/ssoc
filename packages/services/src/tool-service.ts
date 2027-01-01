@@ -47,7 +47,8 @@ import {
   computeBusinessContextMissing,
   computeOnboardingReadiness,
   extractBusinessContextSections,
-  getBusinessContextStatus
+  getBusinessContextStatus,
+  isBusinessContextApproved
 } from './onboarding.js';
 import type { Principal, ServiceConfig, ToolCallEnvelope } from './types.js';
 
@@ -529,7 +530,7 @@ export class ToolService {
       learnings: learningsCount,
       activeRunToday: Boolean(activeRun && activeRun.status === 'running')
     });
-    const businessContext = buildBusinessContextSummary(org, learningsCount);
+    const businessContext = buildBusinessContextSummary(org, learningsCount, pendingConfigProposals);
     const bundle = this.getIntelligence();
     const inboxFresh = freshRows.find((f) => f.source === 'inbox');
     const calFresh = freshRows.find((f) => f.source === 'calendar');
@@ -1528,7 +1529,7 @@ export class ToolService {
         ? this.storage.commercialLearnings.find({ orgId: org._id }).sort({ createdAt: -1 }).limit(30).toArray()
         : Promise.resolve([])
     ]);
-    const summaryObj = buildBusinessContextSummary(org, learnings.length);
+    const summaryObj = buildBusinessContextSummary(org, learnings.length, pendingConfigProposals);
     const onboarding = computeOnboardingReadiness(org, {
       connectedAgents,
       studies: studiesCount,
@@ -1651,6 +1652,26 @@ export class ToolService {
       requestKey: args.requestKey as string,
       payload: args,
       fn: async (session) => {
+        // Enforce discovery readiness server-side: approved Business Context + active owner-approved campaign
+        if (!isBusinessContextApproved(org)) {
+          throw new DomainError(
+            'POLICY_CHANGED',
+            'Approved Business Context is required before prospect discovery',
+            { remedy: 'Explicitly approve Business Context on /context or approve a configuration proposal' }
+          );
+        }
+        const campaign = await this.storage.campaigns.findOne(
+          { _id: args.campaign as string, orgId: org._id },
+          { session }
+        );
+        if (!campaign || !campaign.active) {
+          throw new DomainError(
+            'POLICY_CHANGED',
+            'An active owner-approved campaign is required before prospect discovery',
+            { remedy: 'Activate or create a campaign on /research before capturing prospects' }
+          );
+        }
+
         // Check duplicate signal by org + source + sourceKey
         const dupSignal = await this.storage.deals.findOne(
           { orgId: org._id, source: sourceUrl, sourceKey: args.sourceKey as string },

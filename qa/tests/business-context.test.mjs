@@ -199,7 +199,7 @@ test('Persistent Business Context: all 12 lifecycle, isolation, autonomy, and le
     assert.equal(bcWithLrn.data.learnings.length, 1);
     assert.equal(bcWithLrn.data.sections.pricing.pricingNotes, 'Updated floor: GBP 2,500 diagnostic.');
 
-    // --- Scenario 12: second org with completely different services (strict isolation!) ---
+    // Scenario 12: second org with completely different services (strict isolation!)
     const ownerB = await h.registerAndLogin({ email: 'bc-owner-b@example.test', name: 'Owner B', password: 'Password1234!' });
     const wsB = await h.api('/v2/workspaces', {
       method: 'POST', cookie: ownerB.cookie, csrf: ownerB.csrf,
@@ -211,7 +211,8 @@ test('Persistent Business Context: all 12 lifecycle, isolation, autonomy, and le
       body: {
         executiveSummary: 'Precision CAD/CAM dental crowns for private orthodontic clinics.',
         services: [{ name: 'Zirconia Crown Batch', description: '48-hour digital lab turnaround' }],
-        allowedTerritories: ['Canada']
+        allowedTerritories: ['Canada'],
+        approveBusinessContext: true
       }
     });
     const hostB = await h.authorizeOAuthClient({
@@ -228,6 +229,164 @@ test('Persistent Business Context: all 12 lifecycle, isolation, autonomy, and le
     // Org A still untouched
     const bcAcheck = await h.mcpTool(host1.tokens.access_token, 'ssoc_business_context', { sections: ['offers'] });
     assert.equal(bcAcheck.data.sections.offers.services[0].name, 'Freight Diagnostic');
+  } finally {
+    await h.close();
+  }
+});
+
+test('Business Context approval separation, pending_review, server-side discovery gate, and legacy migration', async () => {
+  const h = await createTestHarness();
+  try {
+    const owner = await h.registerAndLogin({ email: 'gate-owner@example.test', name: 'Gate Owner', password: 'Password1234!' });
+    const ws = await h.api('/v2/workspaces', {
+      method: 'POST', cookie: owner.cookie, csrf: owner.csrf,
+      body: { name: 'Gate Test Co', timezone: 'UTC', simulationMode: true, permittedChannels: ['test', 'manual'] }
+    });
+    assert.equal(ws.status, 201);
+    const orgId = ws.json.orgId;
+    const host = await h.authorizeOAuthClient({
+      cookie: owner.cookie, csrf: owner.csrf,
+      scopes: ['read', 'work', 'research', 'dispatch'],
+      clientName: 'Gate Host'
+    });
+    const tok = host.tokens.access_token;
+
+    // 1. Unrelated manual edits (timezone, holidays) must leave org 'unconfigured'
+    const tzEdit = await h.api('/v2/workspaces/policy', {
+      method: 'PATCH', cookie: owner.cookie, csrf: owner.csrf,
+      body: { timezone: 'America/New_York', holidays: ['2027-12-25'] }
+    });
+    assert.equal(tzEdit.status, 200);
+    assert.equal(tzEdit.json.businessContextStatus, 'unconfigured');
+    const ctxUnconf = await h.mcpTool(tok, 'ssoc_context', {});
+    assert.equal(ctxUnconf.data.businessContext.status, 'unconfigured');
+    assert.equal(ctxUnconf.data.onboarding.complete, false);
+
+    // 2. Partially populated profile WITHOUT explicit approval must stay 'draft' (NOT 'approved')
+    const partialEdit = await h.api('/v2/workspaces/policy', {
+      method: 'PATCH', cookie: owner.cookie, csrf: owner.csrf,
+      body: { positioning: 'B2B analytics implementation studio serving mid-market retail teams.' }
+    });
+    assert.equal(partialEdit.status, 200);
+    assert.equal(partialEdit.json.businessContextStatus, 'draft');
+    const ctxDraft = await h.mcpTool(tok, 'ssoc_context', {});
+    assert.equal(ctxDraft.data.businessContext.status, 'draft');
+    assert.equal(ctxDraft.data.onboarding.readiness.businessContext, 'draft');
+    assert.equal(ctxDraft.data.onboarding.complete, false);
+
+    // Server-side discovery gate: ssoc_capture REJECTED while Business Context is only 'draft'
+    const pausedCmp = await h.api('/v2/workspaces/campaigns', {
+      method: 'POST', cookie: owner.cookie, csrf: owner.csrf,
+      body: {
+        name: 'Paused Camp', market: 'US', segment: 'Retail', route: 'manual',
+        buyerRole: 'VP Data', offer: 'Audit', sourcePermissions: ['public'], budgetMinutes: 30, stopRule: '0/10', active: false
+      }
+    });
+    const activeCmp = await h.api('/v2/workspaces/campaigns', {
+      method: 'POST', cookie: owner.cookie, csrf: owner.csrf,
+      body: {
+        name: 'Active Camp', market: 'US', segment: 'Retail', route: 'manual',
+        buyerRole: 'VP Data', offer: 'Audit', sourcePermissions: ['public'], budgetMinutes: 30, stopRule: '0/10', active: true
+      }
+    });
+    const capBlockedDraft = await h.mcpTool(tok, 'ssoc_capture', {
+      campaign: activeCmp.json.id, company: 'Blocked Draft Co', domain: 'blocked-draft.example.invalid',
+      source: 'https://blocked-draft.example.invalid/rfp', sourceKey: 'bd1', title: 'Draft Gate',
+      buyerType: 'buyer', observed: '2027-01-04T09:00:00Z', requestKey: randomUUID(), expectedVersion: 0
+    });
+    assert.equal(capBlockedDraft.isError, true);
+    assert.equal(capBlockedDraft.error.code, 'POLICY_CHANGED');
+
+    // 3. Pending proposal on unapproved org -> 'pending_review' (still NOT approved!)
+    const prop1 = await h.mcpTool(tok, 'ssoc_config_propose', {
+      requestKey: randomUUID(), expectedVersion: 0, mode: 'proposal',
+      summary: 'Initial proposal', rationale: 'Waiting for owner review', questions: [], sources: [],
+      changes: { services: [{ name: 'Analytics Audit', description: '5-day BI review' }] }
+    });
+    assert.equal(prop1.isError, false);
+    const ctxPending = await h.mcpTool(tok, 'ssoc_context', {});
+    assert.equal(ctxPending.data.businessContext.status, 'pending_review');
+    assert.equal(ctxPending.data.onboarding.readiness.businessContext, 'pending_review');
+    assert.equal(ctxPending.data.onboarding.complete, false);
+
+    // Explicit approval via owner web endpoint transitions to 'approved' (v1)
+    const expApprove = await h.api('/v2/workspaces/policy', {
+      method: 'PATCH', cookie: owner.cookie, csrf: owner.csrf,
+      body: { approveBusinessContext: true }
+    });
+    assert.equal(expApprove.status, 200);
+    assert.equal(expApprove.json.businessContextStatus, 'approved');
+    const v1 = expApprove.json.businessContextVersion;
+    assert.equal(v1, 1);
+
+    // 4. Previously approved org with pending revision stays 'approved' (v1 preserved!)
+    const prop2 = await h.mcpTool(tok, 'ssoc_config_propose', {
+      requestKey: randomUUID(), expectedVersion: 0, mode: 'proposal',
+      summary: 'Revision proposal', rationale: 'Expanding territory', questions: [], sources: [],
+      changes: { allowedTerritories: ['United Kingdom', 'Germany'] }
+    });
+    assert.equal(prop2.isError, false);
+    const ctxApprovedRev = await h.mcpTool(tok, 'ssoc_context', {});
+    assert.equal(ctxApprovedRev.data.businessContext.status, 'approved');
+    assert.equal(ctxApprovedRev.data.businessContext.version, v1);
+    assert.equal(ctxApprovedRev.data.onboarding.complete, true);
+    assert.equal(ctxApprovedRev.data.onboarding.pendingConfigProposals, 2);
+
+    // Server-side discovery gate: paused campaign REJECTED even with approved context
+    const capBlockedCamp = await h.mcpTool(tok, 'ssoc_capture', {
+      campaign: pausedCmp.json.id, company: 'Paused Camp Co', domain: 'paused-camp.example.invalid',
+      source: 'https://paused-camp.example.invalid/rfp', sourceKey: 'pc1', title: 'Paused Gate',
+      buyerType: 'buyer', observed: '2027-01-04T09:00:00Z', requestKey: randomUUID(), expectedVersion: 0
+    });
+    assert.equal(capBlockedCamp.isError, true);
+    assert.equal(capBlockedCamp.error.code, 'POLICY_CHANGED');
+
+    // Active campaign + approved context SUCCEEDS (and simulationMode stays true!)
+    const capOk = await h.mcpTool(tok, 'ssoc_capture', {
+      campaign: activeCmp.json.id, company: 'Allowed Co', domain: 'allowed-co.example.invalid',
+      source: 'https://allowed-co.example.invalid/rfp', sourceKey: 'ok1', title: 'Allowed Gate',
+      buyerType: 'buyer', observed: '2027-01-04T09:00:00Z', requestKey: randomUUID(), expectedVersion: 0
+    });
+    assert.equal(capOk.isError, false, JSON.stringify(capOk.error));
+    const orgDoc = await h.storage.organizations.findOne({ _id: orgId });
+    assert.equal(orgDoc.simulationMode, true);
+
+    // 5. Explicit legacy migration policy:
+    // Case A: legacy org WITH onboardingCompletedAt -> migrated to 'approved'
+    const legApprovedOwner = await h.registerAndLogin({ email: 'leg-a@example.test', name: 'Leg A', password: 'Password1234!' });
+    const legA = await h.api('/v2/workspaces', {
+      method: 'POST', cookie: legApprovedOwner.cookie, csrf: legApprovedOwner.csrf,
+      body: { name: 'Legacy Approved Co', timezone: 'UTC', simulationMode: true, permittedChannels: ['test'] }
+    });
+    await h.storage.organizations.updateOne(
+      { _id: legA.json.orgId },
+      { $set: { onboardingCompletedAt: new Date('2026-12-01T00:00:00Z') }, $unset: { businessContextStatus: '', businessContextApprovedAt: '' } }
+    );
+    const migA = await h.api('/v2/business-context/migrate-legacy', {
+      method: 'POST', cookie: legApprovedOwner.cookie, csrf: legApprovedOwner.csrf, body: {}
+    });
+    assert.equal(migA.status, 200);
+    assert.equal(migA.json.status, 'approved');
+    assert.equal(migA.json.shouldApprove, true);
+    assert.equal(migA.json.reason, 'migrated_from_onboardingCompletedAt');
+
+    // Case B: legacy org with populated profile but NO onboardingCompletedAt -> stays 'draft'
+    const legDraftOwner = await h.registerAndLogin({ email: 'leg-b@example.test', name: 'Leg B', password: 'Password1234!' });
+    const legB = await h.api('/v2/workspaces', {
+      method: 'POST', cookie: legDraftOwner.cookie, csrf: legDraftOwner.csrf,
+      body: { name: 'Legacy Draft Co', timezone: 'UTC', simulationMode: true, permittedChannels: ['test'] }
+    });
+    await h.storage.organizations.updateOne(
+      { _id: legB.json.orgId },
+      { $set: { positioning: 'Legacy positioning populated without explicit approval.' }, $unset: { businessContextStatus: '', businessContextApprovedAt: '', onboardingCompletedAt: '' } }
+    );
+    const migB = await h.api('/v2/business-context/migrate-legacy', {
+      method: 'POST', cookie: legDraftOwner.cookie, csrf: legDraftOwner.csrf, body: {}
+    });
+    assert.equal(migB.status, 200);
+    assert.equal(migB.json.status, 'draft');
+    assert.equal(migB.json.shouldApprove, false);
+    assert.equal(migB.json.reason, 'populated_without_explicit_approval');
   } finally {
     await h.close();
   }

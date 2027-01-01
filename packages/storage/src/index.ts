@@ -108,7 +108,10 @@ export interface OrganizationDoc {
   pricingNotes?: string;
   onboardingCompletedAt?: Date;
   businessContextVersion?: number;
-  businessContextStatus?: 'unconfigured' | 'draft' | 'approved';
+  businessContextStatus?: 'unconfigured' | 'draft' | 'pending_review' | 'approved';
+  businessContextApprovedAt?: Date;
+  businessContextApprovedByMemberId?: string;
+  businessContextMigrationNote?: string;
   businessContextUpdatedAt?: Date;
   businessContext?: BusinessContextDetails;
   timezone: string;
