@@ -903,3 +903,145 @@ export function LegalIdentityTab({
     </form>
   );
 }
+
+interface EmailDeliveryRow {
+  _id: string;
+  kind: string;
+  to: string;
+  subject?: string;
+  provider: string;
+  status: 'sent' | 'failed' | 'unconfigured';
+  error?: string;
+  attemptCount?: number;
+  at: string;
+}
+
+interface EmailSettingsResponse {
+  config: {
+    activeProvider: 'gmail_api' | 'resend' | 'unconfigured';
+    configured: boolean;
+    fromAddress: string;
+    fromName: string;
+    requestedProvider: string;
+    providers: {
+      gmail_api: { configured: boolean; modes: string[] };
+      resend: { configured: boolean; envVars: string[] };
+    };
+    workspaceAliasGuide: string[];
+  };
+  deliveries: EmailDeliveryRow[];
+}
+
+export function EmailDeliveryTab({
+  isOwner,
+  emailData,
+  onRefresh,
+  onNotice
+}: {
+  isOwner: boolean;
+  emailData?: EmailSettingsResponse;
+  onRefresh: () => Promise<void>;
+  onNotice: (msg: string, isError?: boolean) => void;
+}) {
+  const [testTo, setTestTo] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (!isOwner) {
+    return (
+      <div className="panel panel-pad row-sub">
+        Only workspace owners can view transactional email provider settings and delivery logs.
+      </div>
+    );
+  }
+  if (!emailData) {
+    return <div className="panel panel-pad row-sub">Email settings unavailable right now.</div>;
+  }
+
+  const { config, deliveries } = emailData;
+
+  async function sendTest(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ sent: boolean; status: string; provider: string; error?: string }>('/v2/settings/email/test', {
+        method: 'POST',
+        json: { to: testTo.trim() || undefined }
+      });
+      await onRefresh();
+      if (res.sent) onNotice(`Test email sent via ${res.provider}.`);
+      else onNotice(`Test email ${res.status}: ${res.error ?? 'Provider not configured'}`, true);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'Test send failed', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retry(id: string) {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ retried: boolean; requiresReissue?: boolean; reason?: string; result?: { error?: string; provider?: string } }>(`/v2/settings/email/deliveries/${id}/retry`, { method: 'POST' });
+      await onRefresh();
+      if (res.retried) onNotice(`Retry succeeded via ${res.result?.provider}.`);
+      else onNotice(res.reason ?? res.result?.error ?? 'Retry failed', !res.requiresReissue);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'Retry failed', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 18 }}>
+      <div className="panel panel-pad">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Transactional email provider</h2>
+          <span className={`pill ${config.configured ? 'ok' : 'warn'}`}>
+            {config.configured ? `Active: ${config.activeProvider}` : 'Not configured'}
+          </span>
+        </div>
+        <div className="row-sub" style={{ marginBottom: 12 }}>
+          Sender: <b>{config.fromName} &lt;{config.fromAddress}&gt;</b> · Mode: <code>{config.requestedProvider}</code> · Gmail API: <b>{config.providers.gmail_api.configured ? 'configured' : 'not set'}</b> · Resend: <b>{config.providers.resend.configured ? 'configured' : 'not set'}</b>
+        </div>
+        <details style={{ marginBottom: 14 }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>Google Workspace alias setup (no extra mailbox needed)</summary>
+          <ul style={{ margin: '8px 0 0 18px', fontSize: 13, display: 'grid', gap: 4 }}>
+            {config.workspaceAliasGuide.map((line, i) => <li key={i}>{line}</li>)}
+          </ul>
+        </details>
+        <form onSubmit={sendTest} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+          <div className="field" style={{ flex: 1, minWidth: 220, marginBottom: 0 }}>
+            <label htmlFor="eml-test">Send verification test to</label>
+            <input id="eml-test" type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="Defaults to your owner email" />
+          </div>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send test email'}</button>
+        </form>
+      </div>
+
+      <div className="panel table-wrap">
+        <table className="data-table">
+          <thead><tr><th>When</th><th>Kind</th><th>Recipient</th><th>Provider</th><th>Status</th><th>Detail</th><th>Action</th></tr></thead>
+          <tbody>
+            {deliveries.length === 0 ? (
+              <tr><td colSpan={7} className="row-sub">No delivery attempts recorded yet.</td></tr>
+            ) : deliveries.map((d) => (
+              <tr key={d._id}>
+                <td className="tabular row-sub">{new Date(d.at).toLocaleString()}</td>
+                <td>{d.kind.replace(/_/g, ' ')}</td>
+                <td>{d.to}</td>
+                <td>{d.provider}</td>
+                <td><span className={`pill ${d.status === 'sent' ? 'ok' : d.status === 'failed' ? 'bad' : 'warn'}`}>{d.status}</span></td>
+                <td className="row-sub">{d.error ?? (d.attemptCount && d.attemptCount > 1 ? `${d.attemptCount} attempts` : 'OK')}</td>
+                <td>
+                  {d.status !== 'sent' && (
+                    <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} disabled={busy} onClick={() => void retry(d._id)}>Retry</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

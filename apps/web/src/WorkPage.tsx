@@ -25,9 +25,11 @@ interface WorkItem {
   whyMatters?: string;
   acceptanceCriteria?: string;
   ownerMemberId?: string;
+  plannedContributorId?: string;
   reviewerMemberId?: string;
   priority: 'urgent' | 'high' | 'normal' | 'low';
   dueAt?: string;
+  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly';
   estimatedMinutes?: number;
   dependencies: string[];
   blockerReason?: string;
@@ -42,30 +44,46 @@ interface WorkItem {
   updatedAt: string;
 }
 
+interface InitiativeRow {
+  _id: string;
+  title: string;
+  description: string;
+  ownerMemberId?: string;
+  contributors?: string[];
+  status: string;
+  taskCount?: number;
+  completedCount?: number;
+  progressPct?: number;
+}
+
 interface WorkBoardResponse {
   items: WorkItem[];
-  initiatives: Array<{ _id: string; title: string; description: string; status: string }>;
+  initiatives: InitiativeRow[];
   deals: Array<{ _id: string; title: string; stage: string }>;
   members: Array<{ _id: string; name: string; email: string; role: string }>;
+  plannedContributors?: Array<{ _id: string; name: string; proposedRole: string }>;
   counts: Record<string, number>;
 }
 
 export function WorkPage() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const [viewMode, setViewMode] = useState<'board' | 'list'>(() => (typeof window !== 'undefined' && window.innerWidth <= 820 ? 'list' : 'board'));
+  const [viewMode, setViewMode] = useState<'board' | 'list' | 'initiatives'>(() => (typeof window !== 'undefined' && window.innerWidth <= 820 ? 'list' : 'board'));
   const [scopeView, setScopeView] = useState<'team' | 'mine'>('team');
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [reviewOnly, setReviewOnly] = useState(false);
   const [showNewInit, setShowNewInit] = useState(false);
+  const [editingInit, setEditingInit] = useState<InitiativeRow | null>(null);
   const [showNewTask, setShowNewTask] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
-  // New initiative state
+  // New / edit initiative state
   const [initTitle, setInitTitle] = useState('');
   const [initDesc, setInitDesc] = useState('');
+  const [initOwner, setInitOwner] = useState('');
+  const [initStatus, setInitStatus] = useState<'active' | 'paused' | 'completed' | 'archived'>('active');
 
   // New task state
   const [tParentType, setTParentType] = useState<'initiative' | 'deal'>('initiative');
@@ -73,11 +91,15 @@ export function WorkPage() {
   const [tTitle, setTTitle] = useState('');
   const [tDeliverable, setTDeliverable] = useState('');
   const [tOwner, setTOwner] = useState('');
+  const [tPlanned, setTPlanned] = useState('');
   const [tReviewer, setTReviewer] = useState('');
   const [tPriority, setTPriority] = useState<'urgent' | 'high' | 'normal' | 'low'>('normal');
   const [tEst, setTEst] = useState('45');
-  const [tDep, setTDep] = useState('');
+  const [tDue, setTDue] = useState('');
+  const [tRecurrence, setTRecurrence] = useState<'none' | 'daily' | 'weekly' | 'monthly'>('none');
+  const [tDeps, setTDeps] = useState<string[]>([]);
   const [tReviewReq, setTReviewReq] = useState(true);
+  const [tArtifactReq, setTArtifactReq] = useState(true);
 
   // Drawer state
   const selectedId = params.get('item') ?? '';
@@ -91,7 +113,7 @@ export function WorkPage() {
   if (blockedOnly) qs.set('blocked', 'true');
   if (reviewOnly) qs.set('review', 'true');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['work', scopeView, blockedOnly, reviewOnly],
     queryFn: () => apiFetch<WorkBoardResponse>(`/v2/work?${qs.toString()}`)
   });
@@ -119,16 +141,25 @@ export function WorkPage() {
     e.preventDefault();
     setErrMsg(''); setOkMsg('');
     try {
-      const created = await apiFetch<{ _id: string }>('/v2/initiatives', {
-        method: 'POST',
-        json: { title: initTitle.trim(), description: initDesc.trim() }
-      });
-      setInitTitle(''); setInitDesc(''); setShowNewInit(false);
-      setTParentType('initiative'); setTParentId(created._id);
-      setOkMsg('Initiative created.');
+      if (editingInit) {
+        await apiFetch(`/v2/initiatives/${editingInit._id}`, {
+          method: 'PATCH',
+          json: { title: initTitle.trim(), description: initDesc.trim(), ownerMemberId: initOwner || undefined, status: initStatus }
+        });
+        setOkMsg('Initiative updated.');
+      } else {
+        const created = await apiFetch<{ _id: string }>('/v2/initiatives', {
+          method: 'POST',
+          json: { title: initTitle.trim(), description: initDesc.trim(), ownerMemberId: initOwner || undefined }
+        });
+        setTParentType('initiative'); setTParentId(created._id);
+        setOkMsg('Initiative created.');
+      }
+      setInitTitle(''); setInitDesc(''); setInitOwner(''); setInitStatus('active');
+      setEditingInit(null); setShowNewInit(false);
       await refresh();
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Failed to create initiative');
+      setErrMsg(err instanceof Error ? err.message : 'Failed to save initiative');
     }
   }
 
@@ -144,19 +175,36 @@ export function WorkPage() {
           title: tTitle.trim(),
           deliverable: tDeliverable.trim(),
           ownerMemberId: tOwner || undefined,
+          plannedContributorId: tPlanned || undefined,
           reviewerMemberId: tReviewer || undefined,
           priority: tPriority,
+          dueAt: tDue ? new Date(tDue).toISOString() : undefined,
+          recurrence: tRecurrence,
           estimatedMinutes: tEst ? Number(tEst) : undefined,
-          dependencies: tDep ? [tDep] : [],
+          dependencies: tDeps,
           reviewRequired: tReviewReq,
-          requiresArtifact: tReviewReq
+          requiresArtifact: tArtifactReq
         }
       });
-      setTTitle(''); setTDeliverable(''); setTDep(''); setShowNewTask(false);
+      setTTitle(''); setTDeliverable(''); setTDeps([]); setTDue(''); setTPlanned(''); setTRecurrence('none'); setShowNewTask(false);
       setOkMsg('Work item created.');
       await refresh();
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : 'Failed to create work item');
+    }
+  }
+
+  async function patchTask(item: WorkItem, patch: Record<string, unknown>) {
+    setErrMsg(''); setOkMsg('');
+    try {
+      await apiFetch(`/v2/work/${item._id}`, {
+        method: 'PATCH',
+        json: { expectedVersion: item.version, ...patch }
+      });
+      setOkMsg('Task updated.');
+      await refresh();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to update task');
     }
   }
 
@@ -225,9 +273,21 @@ export function WorkPage() {
     }
   }
 
-  if (isLoading || !data) return <TablePageSkeleton rows={5} cards={4} />;
+  if (isLoading) return <TablePageSkeleton rows={5} cards={4} />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load work board'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
 
   const memMap = new Map(data.members.map((m) => [m._id, m.name]));
+  const plannedList = data.plannedContributors ?? [];
+  const plannedMap = new Map(plannedList.map((p) => [p._id, p.name]));
   const initMap = new Map(data.initiatives.map((i) => [i._id, i.title]));
   const dealMap = new Map(data.deals.map((d) => [d._id, d.title]));
   const parentLabel = (w: WorkItem) =>
@@ -257,20 +317,39 @@ export function WorkPage() {
           <button type="button" className={`btn${reviewOnly ? ' btn-primary' : ''}`} onClick={() => setReviewOnly((v) => !v)}>In review ({data.counts.in_review ?? 0})</button>
           <button type="button" className={`btn${blockedOnly ? ' btn-primary' : ''}`} onClick={() => setBlockedOnly((v) => !v)}>Blocked ({data.counts.waiting ?? 0})</button>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" aria-label="Board view" className={`btn${viewMode === 'board' ? ' btn-primary' : ''}`} onClick={() => setViewMode('board')}><LayoutGrid size={14} /> Board</button>
           <button type="button" aria-label="List view" className={`btn${viewMode === 'list' ? ' btn-primary' : ''}`} onClick={() => setViewMode('list')}><List size={14} /> List</button>
+          <button type="button" aria-label="Initiatives view" className={`btn${viewMode === 'initiatives' ? ' btn-primary' : ''}`} onClick={() => setViewMode('initiatives')}>Initiatives ({data.initiatives.length})</button>
         </div>
       </div>
 
       {showNewInit && (
         <form onSubmit={createInitiative} className="panel panel-pad" style={{ marginBottom: 18 }}>
-          <h2>Create internal initiative</h2>
+          <h2>{editingInit ? `Edit initiative: ${editingInit.title}` : 'Create internal initiative'}</h2>
           <div className="form-grid-2">
             <div className="field"><label>Title</label><input required value={initTitle} onChange={(e) => setInitTitle(e.target.value)} placeholder="e.g. Launch Preparation" /></div>
             <div className="field"><label>Description</label><input value={initDesc} onChange={(e) => setInitDesc(e.target.value)} placeholder="Scope and expected outcome" /></div>
+            <div className="field">
+              <label>Lead owner</label>
+              <select value={initOwner} onChange={(e) => setInitOwner(e.target.value)}>
+                <option value="">Default (me)</option>
+                {data.members.map((m) => <option key={m._id} value={m._id}>{m.name}</option>)}
+              </select>
+            </div>
+            {editingInit && (
+              <div className="field">
+                <label>Status</label>
+                <select value={initStatus} onChange={(e) => setInitStatus(e.target.value as typeof initStatus)}>
+                  <option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option><option value="archived">Archived</option>
+                </select>
+              </div>
+            )}
           </div>
-          <button type="submit" className="btn btn-primary">Create initiative</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="submit" className="btn btn-primary">{editingInit ? 'Save initiative' : 'Create initiative'}</button>
+            <button type="button" className="btn" onClick={() => { setEditingInit(null); setShowNewInit(false); }}>Cancel</button>
+          </div>
         </form>
       )}
 
@@ -303,6 +382,15 @@ export function WorkPage() {
                 {data.members.map((m) => <option key={m._id} value={m._id}>{m.name} ({m.role})</option>)}
               </select>
             </div>
+            {plannedList.length > 0 && (
+              <div className="field">
+                <label>Planned contributor (before account exists)</label>
+                <select value={tPlanned} onChange={(e) => setTPlanned(e.target.value)}>
+                  <option value="">None</option>
+                  {plannedList.map((p) => <option key={p._id} value={p._id}>{p.name} ({p.proposedRole})</option>)}
+                </select>
+              </div>
+            )}
             <div className="field">
               <label>Reviewer</label>
               <select value={tReviewer} onChange={(e) => setTReviewer(e.target.value)}>
@@ -311,11 +399,13 @@ export function WorkPage() {
               </select>
             </div>
             <div className="field">
-              <label>Depends on (optional)</label>
-              <select value={tDep} onChange={(e) => setTDep(e.target.value)}>
-                <option value="">None</option>
-                {data.items.filter((i) => i.status !== 'completed').map((i) => <option key={i._id} value={i._id}>{i.title}</option>)}
-              </select>
+              <label>Due date &amp; recurrence</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input type="date" value={tDue} onChange={(e) => setTDue(e.target.value)} style={{ flex: 1 }} />
+                <select value={tRecurrence} onChange={(e) => setTRecurrence(e.target.value as typeof tRecurrence)}>
+                  <option value="none">One-off</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+                </select>
+              </div>
             </div>
             <div className="field">
               <label>Priority &amp; estimate (min)</label>
@@ -327,15 +417,57 @@ export function WorkPage() {
               </div>
             </div>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, fontSize: 13 }}>
-            <input type="checkbox" checked={tReviewReq} onChange={(e) => setTReviewReq(e.target.checked)} />
-            Require durable artifact &amp; human review before completion
-          </label>
+          {data.items.filter((i) => i.status !== 'completed').length > 0 && (
+            <div className="field">
+              <label>Dependencies (select all prerequisites)</label>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', padding: '6px 0' }}>
+                {data.items.filter((i) => i.status !== 'completed').slice(0, 12).map((i) => (
+                  <label key={i._id} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
+                    <input type="checkbox" checked={tDeps.includes(i._id)} onChange={(e) => setTDeps((prev) => e.target.checked ? [...prev, i._id] : prev.filter((d) => d !== i._id))} />
+                    {i.title}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, fontSize: 13 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={tArtifactReq} onChange={(e) => setTArtifactReq(e.target.checked)} />
+              Require deliverable artifact before review
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={tReviewReq} onChange={(e) => setTReviewReq(e.target.checked)} />
+              Require human review before completion
+            </label>
+          </div>
           <button type="submit" className="btn btn-primary" disabled={!tParentId}>Create work item</button>
         </form>
       )}
 
-      {viewMode === 'board' ? (
+      {viewMode === 'initiatives' ? (
+        <div className="panel table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Initiative</th><th>Owner</th><th>Progress</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {data.initiatives.length === 0 ? (
+                <tr><td colSpan={5} className="row-sub">No initiatives yet.</td></tr>
+              ) : data.initiatives.map((ini) => (
+                <tr key={ini._id}>
+                  <td><b>{ini.title}</b><div className="row-sub">{ini.description || '—'}</div></td>
+                  <td>{ini.ownerMemberId ? (memMap.get(ini.ownerMemberId) ?? 'Member') : '—'}</td>
+                  <td className="tabular">{ini.completedCount ?? 0} / {ini.taskCount ?? 0} ({ini.progressPct ?? 0}%)</td>
+                  <td><span className={`pill ${ini.status === 'completed' || ini.status === 'active' ? 'ok' : ''}`}>{ini.status}</span></td>
+                  <td>
+                    <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => { setEditingInit(ini); setInitTitle(ini.title); setInitDesc(ini.description); setInitOwner(ini.ownerMemberId ?? ''); setInitStatus(ini.status as typeof initStatus); setShowNewInit(true); }}>
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : viewMode === 'board' ? (
         <div className="kanban-board" aria-label="Work Kanban board">
           {STATUS_COLS.map((col) => {
             const colItems = data.items.filter((i) => i.status === col.id);
@@ -428,8 +560,17 @@ export function WorkPage() {
                 {STATUS_COLS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                 <option value="cancelled">Cancelled</option>
               </select>
+              <select aria-label="Assign owner" value={selected.ownerMemberId ?? ''} onChange={(e) => void patchTask(selected, { ownerMemberId: e.target.value || null })}>
+                <option value="">Unassigned</option>
+                {data.members.map((m) => <option key={m._id} value={m._id}>{m.name}</option>)}
+              </select>
               <span className="pill">{selected.priority}</span>
-              {selected.ownerMemberId && <span className="pill">{memMap.get(selected.ownerMemberId) ?? 'Member'}</span>}
+              {selected.plannedContributorId && !selected.ownerMemberId && (
+                <span className="pill warn">Planned: {plannedMap.get(selected.plannedContributorId) ?? 'Contributor'}</span>
+              )}
+              {selected.recurrence && selected.recurrence !== 'none' && <span className="pill">{selected.recurrence}</span>}
+              {selected.dueAt && <span className="row-sub tabular">Due {new Date(selected.dueAt).toLocaleDateString()}</span>}
+              {selected.estimatedMinutes !== undefined && <span className="row-sub tabular">{selected.estimatedMinutes} min</span>}
             </div>
 
             <div style={{ marginTop: 14, fontSize: 13 }}>

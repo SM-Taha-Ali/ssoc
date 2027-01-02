@@ -448,7 +448,11 @@
                   "campaignReadiness": { "type": "string", "enum": ["missing", "pending_review", "active", "ended"] },
                   "prospectDiscovery": { "type": "string", "enum": ["blocked_context", "needs_campaign", "ready"] },
                   "liveOutreach": { "type": "string", "enum": ["simulation", "blocked_channel", "ready"] },
-                  "dailyOperations": { "type": "string", "enum": ["idle", "ready", "active_run"] }
+                  "dailyOperations": { "type": "string", "enum": ["idle", "ready", "active_run"] },
+                  "researchReadiness": { "type": "string", "enum": ["blocked_context", "ready"] },
+                  "internalExecutionReadiness": { "type": "string", "enum": ["ready"] },
+                  "commercialDispatchReadiness": { "type": "string", "enum": ["simulation", "blocked_channel", "ready_approval_required"] },
+                  "financialReadiness": { "type": "string", "enum": ["planned", "pending", "configured", "verified", "operational"] }
                 },
                 "required": ["businessContext", "assistantConnectivity", "marketResearch", "campaignReadiness", "prospectDiscovery", "liveOutreach", "dailyOperations"],
                 "additionalProperties": false

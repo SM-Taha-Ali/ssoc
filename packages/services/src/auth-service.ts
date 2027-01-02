@@ -32,6 +32,10 @@ export class AuthService {
     this.emailService = new EmailService(storage);
   }
 
+  getEmailService(): EmailService {
+    return this.emailService;
+  }
+
   private now(): Date {
     return this.config.clock ? this.config.clock() : new Date();
   }
@@ -465,7 +469,7 @@ export class AuthService {
 
   async createInvitation(
     principal: WebSessionPrincipal,
-    input: { email: string; role: Role }
+    input: { email: string; role: Role; plannedContributorId?: string }
   ) {
     if (!principal.activeOrgId || !principal.memberId) {
       throw new DomainError('FORBIDDEN', 'Active workspace required');
@@ -481,6 +485,12 @@ export class AuthService {
     const rawToken = randomToken(32);
     const inviteId = newId('inv');
     const expiresAt = new Date(now.getTime() + this.config.inviteTtlSeconds * 1000);
+    const org = await requireOrg(this.storage, principal.activeOrgId);
+
+    if (input.plannedContributorId) {
+      const planned = await this.storage.plannedContributors.findOne({ _id: input.plannedContributorId, orgId: principal.activeOrgId });
+      if (!planned) throw new DomainError('NOT_FOUND', 'Planned contributor not found');
+    }
 
     await this.storage.withTransaction(async (session) => {
       await this.storage.invitations.insertOne(
@@ -491,6 +501,7 @@ export class AuthService {
           email,
           role: input.role,
           expiresAt,
+          plannedContributorId: input.plannedContributorId,
           createdByMemberId: principal.memberId!,
           createdAt: now
         },
@@ -509,13 +520,26 @@ export class AuthService {
       });
     });
 
+    const inviteUrl = `${this.config.baseUrl}/join?invite=${encodeURIComponent(rawToken)}`;
+    const delivery = await this.emailService.send({
+      orgId: principal.activeOrgId,
+      kind: 'invitation',
+      to: email,
+      subject: `You're invited to ${org.name} on SSOC`,
+      text: `${principal.name} invited you to join ${org.name} as ${input.role} on SSOC.\n\nAccept invitation (single-use, expires in 72h):\n${inviteUrl}`
+    });
+    const isProd = process.env.NODE_ENV === 'production';
+
     return {
       inviteId,
       email,
       role: input.role,
       expiresAt: expiresAt.toISOString(),
-      inviteToken: rawToken,
-      inviteUrl: `${this.config.baseUrl}/join?invite=${encodeURIComponent(rawToken)}`
+      emailStatus: delivery.status,
+      ...(input.plannedContributorId ? { plannedContributorId: input.plannedContributorId } : {}),
+      // Keep inviteUrl for manual owner sharing (never expose raw token in email delivery logs)
+      inviteUrl,
+      ...(!isProd ? { inviteToken: rawToken } : {})
     };
   }
 
@@ -563,6 +587,11 @@ export class AuthService {
       const memberZone = assertValidZone(zone ?? org.timezone);
       const memberId = newId('mem');
 
+      // Check optional planned contributor mapping (explicit ID or matching unmapped targetEmail)
+      const planned = invite.plannedContributorId
+        ? await this.storage.plannedContributors.findOne({ _id: invite.plannedContributorId, orgId: invite.orgId, mappedMemberId: { $exists: false } }, { session })
+        : await this.storage.plannedContributors.findOne({ orgId: invite.orgId, targetEmail: principal.email, mappedMemberId: { $exists: false } }, { session });
+
       try {
         await this.storage.memberships.insertOne(
           {
@@ -581,6 +610,16 @@ export class AuthService {
             leaveWindows: [],
             delegatedScope: [],
             senderBindings: [],
+            ...(planned ? {
+              capabilityProfile: {
+                preferredRole: planned.proposedRole,
+                strengths: planned.strengths,
+                supervision: planned.supervision,
+                reviewerEligible: planned.reviewerEligible,
+                weeklyDeliveryMinutes: planned.weeklyDeliveryMinutes,
+                notes: planned.responsibilities
+              }
+            } : {}),
             version: 1,
             createdAt: now,
             updatedAt: now
@@ -592,6 +631,20 @@ export class AuthService {
           throw new DomainError('CONFLICT', 'You are already a member of this workspace');
         }
         throw err;
+      }
+
+      if (planned) {
+        await this.storage.plannedContributors.updateOne(
+          { _id: planned._id, orgId: invite.orgId },
+          { $set: { mappedMemberId: memberId, mappedAt: now, updatedAt: now } },
+          { session }
+        );
+        // Transfer existing work items assigned to this planned contributor without recreating them
+        await this.storage.workItems.updateMany(
+          { orgId: invite.orgId, plannedContributorId: planned._id, $or: [{ ownerMemberId: { $exists: false } }, { ownerMemberId: null as unknown as string }] },
+          { $set: { ownerMemberId: memberId, updatedAt: now }, $inc: { version: 1 } },
+          { session }
+        );
       }
 
       const upd = await this.storage.invitations.updateOne(
@@ -762,10 +815,17 @@ export class AuthService {
       route: string;
       buyerRole: string;
       offer: string;
+      objective?: string;
+      targetBuyers?: string;
+      sourceStrategy?: string;
+      qualificationReasoning?: string;
+      experiments?: string;
+      contributors?: string[];
       sourcePermissions: string[];
       budgetMinutes: number;
       stopRule: string;
       active?: boolean;
+      status?: 'draft' | 'pending_review' | 'active' | 'paused';
       studyId?: string;
     }
   ) {
@@ -774,44 +834,202 @@ export class AuthService {
     }
     const now = this.now();
     const id = newId('cmp');
-    await this.storage.campaigns.insertOne({
-      _id: id,
-      orgId: principal.activeOrgId,
+    const status = input.status ?? (input.active ? 'active' : 'draft');
+    const active = status === 'active';
+    const snapshot = {
       name: input.name.trim(),
       market: input.market.trim(),
       segment: input.segment.trim(),
       route: input.route.trim(),
       buyerRole: input.buyerRole.trim(),
       offer: input.offer.trim(),
-      sourcePermissions: input.sourcePermissions,
-      active: Boolean(input.active),
+      objective: input.objective?.trim(),
+      targetBuyers: input.targetBuyers?.trim(),
+      sourceStrategy: input.sourceStrategy?.trim(),
+      qualificationReasoning: input.qualificationReasoning?.trim(),
+      experiments: input.experiments?.trim(),
       budgetMinutes: input.budgetMinutes,
       stopRule: input.stopRule.trim(),
+      contributors: input.contributors ?? []
+    };
+    await this.storage.campaigns.insertOne({
+      _id: id,
+      orgId: principal.activeOrgId,
+      ...snapshot,
+      sourcePermissions: input.sourcePermissions,
+      active,
+      status,
+      ownerMemberId: principal.memberId,
       studyId: input.studyId,
-      approvedByMemberId: input.active ? principal.memberId : undefined,
+      approvedByMemberId: active ? principal.memberId : undefined,
+      approvedAt: active ? now : undefined,
+      history: [{
+        version: 1,
+        status,
+        summary: `Created campaign as ${status}`,
+        changedByMemberId: principal.memberId,
+        at: now,
+        snapshot
+      }],
       version: 1,
       createdAt: now,
       updatedAt: now
     });
-    return { id, active: Boolean(input.active), version: 1 };
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: principal.activeOrgId,
+      entityType: 'campaign',
+      entityId: id,
+      type: `campaign.${status}`,
+      actorMemberId: principal.memberId,
+      actorRole: principal.role,
+      source: 'web',
+      summary: `Created campaign "${snapshot.name}" (${status})`,
+      revision: 1,
+      at: now
+    });
+    return { id, status, active, version: 1 };
   }
 
   async updateCampaign(
     principal: WebSessionPrincipal,
     campaignId: string,
-    patch: Partial<{ active: boolean; budgetMinutes: number; stopRule: string; offer: string; buyerRole: string }>
+    patch: Partial<{
+      name: string;
+      market: string;
+      segment: string;
+      route: string;
+      active: boolean;
+      budgetMinutes: number;
+      stopRule: string;
+      offer: string;
+      buyerRole: string;
+      objective: string;
+      targetBuyers: string;
+      sourceStrategy: string;
+      qualificationReasoning: string;
+      experiments: string;
+      contributors: string[];
+      ownerMemberId: string;
+    }>
   ) {
     if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
       throw new DomainError('FORBIDDEN', 'Only owners can update campaigns');
     }
+    const existing = await this.storage.campaigns.findOne({ _id: campaignId, orgId: principal.activeOrgId });
+    if (!existing) throw new DomainError('NOT_FOUND', 'Campaign not found');
     const now = this.now();
+    const nextVersion = existing.version + 1;
+    const status = patch.active === true ? 'active' : patch.active === false ? 'paused' : (existing.status ?? (existing.active ? 'active' : 'paused'));
+    const nextSet: Record<string, unknown> = { ...patch, status, updatedAt: now };
+    if (patch.active !== undefined) nextSet.active = patch.active;
+    const snapshot = {
+      name: (patch.name ?? existing.name),
+      market: (patch.market ?? existing.market),
+      segment: (patch.segment ?? existing.segment),
+      route: (patch.route ?? existing.route),
+      buyerRole: (patch.buyerRole ?? existing.buyerRole),
+      offer: (patch.offer ?? existing.offer),
+      objective: (patch.objective ?? existing.objective),
+      targetBuyers: (patch.targetBuyers ?? existing.targetBuyers),
+      sourceStrategy: (patch.sourceStrategy ?? existing.sourceStrategy),
+      qualificationReasoning: (patch.qualificationReasoning ?? existing.qualificationReasoning),
+      experiments: (patch.experiments ?? existing.experiments),
+      budgetMinutes: (patch.budgetMinutes ?? existing.budgetMinutes),
+      stopRule: (patch.stopRule ?? existing.stopRule),
+      contributors: (patch.contributors ?? existing.contributors ?? [])
+    };
     const res = await this.storage.campaigns.findOneAndUpdate(
       { _id: campaignId, orgId: principal.activeOrgId },
-      { $set: { ...patch, updatedAt: now }, $inc: { version: 1 } },
+      {
+        $set: nextSet,
+        $push: {
+          history: {
+            version: nextVersion,
+            status,
+            summary: `Updated: ${Object.keys(patch).join(', ')}`,
+            changedByMemberId: principal.memberId,
+            at: now,
+            snapshot
+          }
+        },
+        $inc: { version: 1 }
+      },
       { returnDocument: 'after' }
     );
     if (!res) throw new DomainError('NOT_FOUND', 'Campaign not found');
     return res;
+  }
+
+  async transitionCampaign(
+    principal: WebSessionPrincipal,
+    campaignId: string,
+    action: 'submit_review' | 'approve' | 'activate' | 'pause' | 'resume' | 'archive',
+    note?: string
+  ) {
+    if (!principal.activeOrgId || !principal.memberId || principal.role !== 'owner') {
+      throw new DomainError('FORBIDDEN', 'Only owners can transition campaign lifecycle');
+    }
+    const existing = await this.storage.campaigns.findOne({ _id: campaignId, orgId: principal.activeOrgId });
+    if (!existing) throw new DomainError('NOT_FOUND', 'Campaign not found');
+    const cur = existing.status ?? (existing.active ? 'active' : 'paused');
+    const transitions: Record<typeof action, { allowed: string[]; status: 'draft' | 'pending_review' | 'active' | 'paused' | 'archived'; active: boolean }> = {
+      submit_review: { allowed: ['draft', 'paused'], status: 'pending_review', active: false },
+      approve: { allowed: ['draft', 'pending_review'], status: 'active', active: true },
+      activate: { allowed: ['draft', 'pending_review', 'paused'], status: 'active', active: true },
+      pause: { allowed: ['active', 'pending_review'], status: 'paused', active: false },
+      resume: { allowed: ['paused'], status: 'active', active: true },
+      archive: { allowed: ['draft', 'pending_review', 'paused', 'ended', 'active'], status: 'archived', active: false }
+    };
+    const spec = transitions[action];
+    if (!spec || !spec.allowed.includes(cur)) {
+      throw new DomainError('CONFLICT', `Cannot ${action} campaign from status "${cur}"`);
+    }
+    const now = this.now();
+    const nextVersion = existing.version + 1;
+    const setPatch: Record<string, unknown> = { status: spec.status, active: spec.active, updatedAt: now };
+    if (action === 'approve' || action === 'activate') {
+      setPatch.approvedByMemberId = principal.memberId;
+      setPatch.approvedAt = now;
+    }
+    const updated = await this.storage.campaigns.findOneAndUpdate(
+      { _id: campaignId, orgId: principal.activeOrgId },
+      {
+        $set: setPatch,
+        $push: {
+          history: {
+            version: nextVersion,
+            status: spec.status,
+            summary: note?.trim() ? `${action}: ${note.trim()}` : `Lifecycle -> ${spec.status}`,
+            changedByMemberId: principal.memberId,
+            at: now,
+            snapshot: {
+              name: existing.name,
+              market: existing.market,
+              segment: existing.segment,
+              offer: existing.offer,
+              route: existing.route,
+              budgetMinutes: existing.budgetMinutes,
+              stopRule: existing.stopRule
+            }
+          }
+        },
+        $inc: { version: 1 }
+      },
+      { returnDocument: 'after' }
+    );
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: principal.activeOrgId,
+      entityType: 'campaign',
+      entityId: campaignId,
+      type: `campaign.${spec.status}`,
+      actorMemberId: principal.memberId,
+      actorRole: principal.role,
+      source: 'web',
+      summary: `Campaign "${existing.name}" -> ${spec.status}`,
+      revision: nextVersion,
+      at: now
+    });
+    return updated;
   }
 
   async updateOrgPolicy(
@@ -827,7 +1045,29 @@ export class AuthService {
     const nextPolicyVersion = `pol_v${org.version + 1}`;
     const wasApproved = isBusinessContextApproved(org);
     const explicitApprove = patch.approveBusinessContext === true;
-    const { mongoSet, changedSections } = buildBusinessContextPatch(org, patch, 'owner_confirmed', now.toISOString());
+    const defaultMetaStatus = (wasApproved || explicitApprove) ? 'owner_confirmed' : 'draft_edit';
+    const { mongoSet, changedSections } = buildBusinessContextPatch(
+      org,
+      patch,
+      defaultMetaStatus,
+      now.toISOString(),
+      {
+        memberId: principal.memberId,
+        name: principal.name,
+        provenance: explicitApprove ? 'formal_owner_approval' : (wasApproved ? 'owner_revision' : 'manual_draft_edit')
+      }
+    );
+    // When explicitly approving, promote prior draft_edit entries to owner_confirmed
+    if (explicitApprove && mongoSet.businessContext && typeof mongoSet.businessContext === 'object') {
+      const bc = mongoSet.businessContext as { fieldMeta?: Record<string, { status: string; authorMemberId?: string; authorName?: string; provenance?: string; updatedAt?: string }> };
+      if (bc.fieldMeta) {
+        for (const [k, meta] of Object.entries(bc.fieldMeta)) {
+          if (meta.status === 'draft_edit') {
+            bc.fieldMeta[k] = { ...meta, status: 'owner_confirmed', provenance: 'formal_owner_approval', updatedAt: now.toISOString() };
+          }
+        }
+      }
+    }
     // Allow direct owner-only top-level settings that live outside AI proposal whitelist
     for (const k of ['name', 'timezone', 'holidays', 'simulationMode'] as const) {
       if (k in patch) mongoSet[k] = patch[k];
@@ -879,6 +1119,7 @@ export class AuthService {
         _id: newId('bcv'),
         orgId: org._id,
         version: Math.max(1, nextCtxVersion),
+        status: 'approved',
         summary: explicitApprove
           ? 'Owner explicitly approved Business Context'
           : `Owner updated: ${changedSections.join(', ')}`,
@@ -910,6 +1151,28 @@ export class AuthService {
       businessContextVersion: nextCtxVersion,
       version: org.version + 1
     };
+  }
+
+  async addBusinessContextComment(
+    principal: WebSessionPrincipal,
+    input: { section?: string; text: string }
+  ) {
+    if (!principal.activeOrgId || !principal.memberId) {
+      throw new DomainError('FORBIDDEN', 'Active workspace required');
+    }
+    const text = input.text.trim();
+    if (!text) throw new DomainError('INVALID_INPUT', 'Comment cannot be empty');
+    const doc = {
+      _id: newId('bcc'),
+      orgId: principal.activeOrgId,
+      section: input.section?.trim() || undefined,
+      authorMemberId: principal.memberId,
+      authorName: principal.name,
+      text,
+      createdAt: this.now()
+    };
+    await this.storage.businessContextComments.insertOne(doc);
+    return doc;
   }
 
   async migrateLegacyBusinessContext(principal: WebSessionPrincipal) {

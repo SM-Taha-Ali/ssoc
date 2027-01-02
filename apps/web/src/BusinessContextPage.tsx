@@ -7,9 +7,12 @@ import { CardsSkeleton } from './Skeletons';
 import { ProposalReviewCard, type ConfigProposalRecord, type OrgSettingsDoc } from './SettingsPanels';
 
 interface FieldMeta {
-  status: 'owner_confirmed' | 'verified_evidence' | 'ai_recommended' | 'assumption' | 'unknown';
+  status: 'draft_edit' | 'owner_confirmed' | 'verified_evidence' | 'ai_recommended' | 'assumption' | 'unknown';
   note?: string;
   source?: string;
+  provenance?: string;
+  authorMemberId?: string;
+  authorName?: string;
   updatedAt?: string;
 }
 
@@ -51,16 +54,30 @@ interface BusinessContextData {
     prospectDiscovery: 'blocked_context' | 'needs_campaign' | 'ready';
     liveOutreach: 'simulation' | 'blocked_channel' | 'ready';
     dailyOperations: 'idle' | 'ready' | 'active_run';
+    researchReadiness?: 'blocked_context' | 'ready';
+    internalExecutionReadiness?: 'ready';
+    commercialDispatchReadiness?: 'simulation' | 'blocked_channel' | 'ready_approval_required';
+    financialReadiness?: string;
+  };
+  connectionStats?: {
+    historicalGrants: number;
+    activeConnections: number;
+    verifiedConnections: number;
+    expiredConnections: number;
+    revokedConnections: number;
+    uniqueConnectedMembers: number;
   };
   missing: string[];
   fieldMeta: Record<string, FieldMeta>;
   draftNotes: { answered: Record<string, string>; openQuestions: string[]; updatedAt: string } | null;
   proposals: ConfigProposalRecord[];
-  versions: Array<{ _id: string; version: number; summary: string; changedSections: string[]; source: string; createdAt: string }>;
+  versions: Array<{ _id: string; version: number; status?: string; summary: string; changedSections: string[]; source: string; createdAt: string }>;
+  comments?: Array<{ _id: string; section?: string; authorName: string; text: string; createdAt: string }>;
   learnings: Array<{ _id: string; observation: string; impact: string; evidenceRef?: string; playbookVersion?: string; status: string; createdAt: string }>;
 }
 
 const META_LABELS: Record<string, { label: string; cls: string }> = {
+  draft_edit: { label: 'Draft edit', cls: 'warn' },
   owner_confirmed: { label: 'Owner confirmed', cls: 'ok' },
   verified_evidence: { label: 'Verified evidence', cls: 'ok' },
   ai_recommended: { label: 'AI recommended', cls: 'warn' },
@@ -69,8 +86,8 @@ const META_LABELS: Record<string, { label: string; cls: string }> = {
 };
 
 function readinessPill(val: string) {
-  if (['approved', 'connected', 'recorded', 'active', 'ready', 'active_run'].includes(val)) return 'ok';
-  if (['draft', 'pending_review', 'simulation', 'needs_campaign', 'ended'].includes(val)) return 'warn';
+  if (['approved', 'connected', 'recorded', 'active', 'ready', 'ready_approval_required', 'verified', 'operational', 'active_run'].includes(val)) return 'ok';
+  if (['draft', 'pending_review', 'pending', 'configured', 'simulation', 'needs_campaign', 'ended'].includes(val)) return 'warn';
   return '';
 }
 
@@ -78,8 +95,8 @@ function MetaBadge({ meta }: { meta?: FieldMeta }) {
   if (!meta) return null;
   const info = META_LABELS[meta.status] ?? { label: meta.status, cls: '' };
   return (
-    <span className={`pill ${info.cls}`} style={{ fontSize: 11, padding: '2px 8px' }}>
-      {info.label}
+    <span className={`pill ${info.cls}`} style={{ fontSize: 11, padding: '2px 8px' }} title={meta.authorName ? `Edited by ${meta.authorName}${meta.provenance ? ` (${meta.provenance})` : ''}` : undefined}>
+      {info.label}{meta.authorName ? ` · ${meta.authorName}` : ''}
     </span>
   );
 }
@@ -233,8 +250,10 @@ export function BusinessContextPage() {
   const qc = useQueryClient();
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [commentSection, setCommentSection] = useState('');
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['business-context'],
     queryFn: () => apiFetch<BusinessContextData>('/v2/business-context')
   });
@@ -263,23 +282,47 @@ export function BusinessContextPage() {
 
   if (isLoading) return <CardsSkeleton count={4} />;
   if (error || !data) {
-    return <main className="page"><div className="alert bad">{error instanceof Error ? error.message : 'Failed to load Business Context'}</div></main>;
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load Business Context'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
   }
 
-  const { organization: org, summary, readiness, missing, fieldMeta, draftNotes, proposals, versions, learnings } = data;
+  const { organization: org, summary, readiness, connectionStats, missing, fieldMeta, draftNotes, proposals, versions, comments = [], learnings } = data;
   const bc = org.businessContext ?? {};
   const isOwner = data.currentUserRole === 'owner';
   const pendingProposals = proposals.filter((p) => p.status === 'pending_owner_review');
 
-  const readinessItems: Array<{ label: string; value: string }> = [
-    { label: 'Business context', value: readiness.businessContext },
-    { label: 'Assistant', value: readiness.assistantConnectivity },
-    { label: 'Market research', value: readiness.marketResearch },
-    { label: 'Campaigns', value: readiness.campaignReadiness },
-    { label: 'Discovery', value: readiness.prospectDiscovery },
-    { label: 'Outreach mode', value: readiness.liveOutreach },
-    { label: 'Daily ops', value: readiness.dailyOperations }
+  const readinessItems: Array<{ label: string; value: string; to: string }> = [
+    { label: 'Business context', value: readiness.businessContext, to: '/context' },
+    { label: 'Assistant', value: `${readiness.assistantConnectivity}${connectionStats ? ` (${connectionStats.activeConnections} active)` : ''}`, to: '/settings?tab=agents' },
+    { label: 'Research', value: readiness.researchReadiness ?? readiness.marketResearch, to: '/research' },
+    { label: 'Internal work', value: readiness.internalExecutionReadiness ?? 'ready', to: '/work' },
+    { label: 'Campaigns', value: readiness.campaignReadiness, to: '/research' },
+    { label: 'Discovery', value: readiness.prospectDiscovery, to: '/pipeline' },
+    { label: 'Outreach dispatch', value: readiness.commercialDispatchReadiness ?? readiness.liveOutreach, to: '/settings?tab=policy' },
+    { label: 'Financial', value: readiness.financialReadiness ?? 'planned', to: '/settings?tab=legal' }
   ];
+
+  async function postComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+    try {
+      await apiFetch('/v2/business-context/comments', {
+        method: 'POST',
+        json: { section: commentSection.trim() || undefined, text: commentText.trim() }
+      });
+      setCommentText(''); setCommentSection('');
+      await refreshAll();
+      notice('Review comment posted.');
+    } catch (err) {
+      notice(err instanceof Error ? err.message : 'Failed to post comment', true);
+    }
+  }
 
   return (
     <main className="page">
@@ -334,9 +377,9 @@ export function BusinessContextPage() {
         <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.55 }}>{summary.summary}</p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {readinessItems.map((r) => (
-            <span key={r.label} className={`pill ${readinessPill(r.value)}`} style={{ fontSize: 12 }}>
+            <Link key={r.label} to={r.to} className={`pill ${readinessPill(r.value.split(' ')[0])}`} style={{ fontSize: 12, textDecoration: 'none' }}>
               {r.label}: {r.value.replace(/_/g, ' ')}
-            </span>
+            </Link>
           ))}
         </div>
         {missing.length > 0 && (
@@ -421,6 +464,24 @@ export function BusinessContextPage() {
               <span className={`pill ${l.status === 'recommended_update' ? 'warn' : ''}`}>{l.status.replace(/_/g, ' ')}</span>
             </div>
             <div className="row-sub" style={{ marginTop: 3 }}>Impact: {l.impact}{l.playbookVersion ? ` · ${l.playbookVersion}` : ''}{l.evidenceRef ? ` · ${l.evidenceRef}` : ''}</div>
+          </div>
+        ))}
+      </section>
+
+      <section className="panel panel-pad" style={{ marginBottom: 20 }}>
+        <h2>Collaborative review comments ({comments.length})</h2>
+        <form onSubmit={postComment} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <input style={{ width: 160 }} placeholder="Section (optional)" value={commentSection} onChange={(e) => setCommentSection(e.target.value)} />
+          <input style={{ flex: 1, minWidth: 220 }} required placeholder="Add a strategic review comment or question…" value={commentText} onChange={(e) => setCommentText(e.target.value)} />
+          <button type="submit" className="btn btn-primary">Post</button>
+        </form>
+        {comments.length === 0 ? (
+          <div className="row-sub">No review comments yet.</div>
+        ) : comments.map((c) => (
+          <div key={c._id} style={{ padding: '8px 0', borderTop: '1px solid var(--border)', fontSize: 13 }}>
+            <b>{c.authorName}</b>{c.section ? <span className="pill" style={{ marginLeft: 6, fontSize: 11 }}>{c.section}</span> : null}
+            <span className="row-sub" style={{ marginLeft: 8 }}>{new Date(c.createdAt).toLocaleString()}</span>
+            <div style={{ marginTop: 3 }}>{c.text}</div>
           </div>
         ))}
       </section>

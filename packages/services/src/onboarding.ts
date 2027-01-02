@@ -79,6 +79,11 @@ export interface IndependentReadiness {
   prospectDiscovery: 'blocked_context' | 'needs_campaign' | 'ready';
   liveOutreach: 'simulation' | 'blocked_channel' | 'ready';
   dailyOperations: 'idle' | 'ready' | 'active_run';
+  // Separated production execution readiness gates (item 7)
+  researchReadiness: 'blocked_context' | 'ready';
+  internalExecutionReadiness: 'ready';
+  commercialDispatchReadiness: 'simulation' | 'blocked_channel' | 'ready_approval_required';
+  financialReadiness: 'planned' | 'pending' | 'configured' | 'verified' | 'operational';
 }
 
 export interface OnboardingStep {
@@ -233,7 +238,15 @@ export function computeOnboardingReadiness(
     campaignReadiness,
     prospectDiscovery,
     liveOutreach,
-    dailyOperations
+    dailyOperations,
+    researchReadiness: businessContextState === 'approved' ? 'ready' : 'blocked_context',
+    internalExecutionReadiness: 'ready',
+    commercialDispatchReadiness: org.simulationMode
+      ? 'simulation'
+      : hasLiveChannel
+        ? 'ready_approval_required'
+        : 'blocked_channel',
+    financialReadiness: org.legalIdentity?.financialStatus ?? 'planned'
   };
 
   const missing = computeBusinessContextMissing(org);
@@ -440,7 +453,8 @@ export function buildBusinessContextPatch(
   org: OrganizationDoc,
   input: Record<string, unknown>,
   defaultMetaStatus: EpistemicStatus,
-  nowIso: string
+  nowIso: string,
+  author?: { memberId: string; name: string; provenance?: string }
 ): { mongoSet: Record<string, unknown>; changedSections: string[] } {
   const existingBc: BusinessContextDetails = { ...(org.businessContext ?? {}) };
   const existingMeta: Record<string, FieldMetaEntry> = { ...(existingBc.fieldMeta ?? {}) };
@@ -469,9 +483,15 @@ export function buildBusinessContextPatch(
     }
     if (k !== 'fieldMeta' && k !== 'draftNotes') {
       const incomingMeta = input.fieldMeta as Record<string, FieldMetaEntry> | undefined;
-      existingMeta[k] = incomingMeta?.[k]
+      const baseMeta: FieldMetaEntry = incomingMeta?.[k]
         ? { ...incomingMeta[k], updatedAt: nowIso }
         : { status: defaultMetaStatus, updatedAt: nowIso };
+      if (author) {
+        baseMeta.authorMemberId = author.memberId;
+        baseMeta.authorName = author.name;
+        if (author.provenance) baseMeta.provenance = author.provenance;
+      }
+      existingMeta[k] = baseMeta;
     }
   }
 

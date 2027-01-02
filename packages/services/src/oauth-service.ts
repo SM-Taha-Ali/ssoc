@@ -1,4 +1,4 @@
-import { ALL_SCOPES, type ToolScope } from '@ssoc/contracts';
+import { ALL_SCOPES, compareSemver, type ToolScope } from '@ssoc/contracts';
 import {
   DomainError,
   randomToken,
@@ -8,6 +8,113 @@ import {
 import type { Storage } from '@ssoc/storage';
 import { appendEventAndOutbox, newId } from './audit.js';
 import type { Principal, ServiceConfig, WebSessionPrincipal } from './types.js';
+
+export type OAuthConnectionState =
+  | 'not_configured'
+  | 'authorization_pending'
+  | 'authorized'
+  | 'connection_verified'
+  | 'reauthorization_required'
+  | 'update_required'
+  | 'connection_failed';
+
+export interface OAuthConnectionStats {
+  historicalGrants: number;
+  activeConnections: number;
+  verifiedConnections: number;
+  expiredConnections: number;
+  revokedConnections: number;
+  uniqueConnectedMembers: number;
+  activeTokens: Array<{
+    _id: string;
+    familyId: string;
+    clientId: string;
+    memberId: string;
+    scopes: string[];
+    dispatchEnabled: boolean;
+    accessExpiresAt: Date;
+    refreshExpiresAt: Date;
+    revokedAt?: Date;
+    lastMcpActivityAt?: Date;
+    lastClientVersion?: string;
+    lastMcpError?: string;
+    connectionState: OAuthConnectionState;
+    active: boolean;
+  }>;
+}
+
+/**
+ * Single canonical OAuth connection calculator shared across Today, Settings,
+ * Business Context, MCP (ssoc_context / ssoc_business_context), and Reports.
+ * Always excludes rotated tokens so historical refresh chains are never double-counted.
+ */
+export async function computeOAuthConnectionStats(
+  storage: Storage,
+  orgId: string,
+  minPluginVersion: string,
+  now: Date = new Date()
+): Promise<OAuthConnectionStats> {
+  const nowMs = now.getTime();
+  const nonRotated = await storage.oauthTokens
+    .find({ orgId, rotatedAt: { $exists: false } })
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  let activeConnections = 0;
+  let verifiedConnections = 0;
+  let expiredConnections = 0;
+  let revokedConnections = 0;
+  const memberIds = new Set<string>();
+
+  const activeTokens = nonRotated.map((t) => {
+    const isRevoked = Boolean(t.revokedAt);
+    const isExpired = !isRevoked && t.refreshExpiresAt.getTime() <= nowMs;
+    const isActive = !isRevoked && !isExpired;
+    let connectionState: OAuthConnectionState = 'authorized';
+    if (isRevoked || isExpired) {
+      connectionState = 'reauthorization_required';
+    } else if (t.lastClientVersion && compareSemver(t.lastClientVersion, minPluginVersion) < 0) {
+      connectionState = 'update_required';
+    } else if (t.lastMcpError) {
+      connectionState = 'connection_failed';
+    } else if (t.lastMcpActivityAt) {
+      connectionState = 'connection_verified';
+    }
+    if (isRevoked) revokedConnections += 1;
+    else if (isExpired) expiredConnections += 1;
+    else {
+      activeConnections += 1;
+      memberIds.add(t.memberId);
+      if (t.lastMcpActivityAt) verifiedConnections += 1;
+    }
+    return {
+      _id: t._id,
+      familyId: t.familyId,
+      clientId: t.clientId,
+      memberId: t.memberId,
+      scopes: t.scopes,
+      dispatchEnabled: t.dispatchEnabled,
+      accessExpiresAt: t.accessExpiresAt,
+      refreshExpiresAt: t.refreshExpiresAt,
+      revokedAt: t.revokedAt,
+      lastMcpActivityAt: t.lastMcpActivityAt,
+      lastClientVersion: t.lastClientVersion,
+      lastMcpError: t.lastMcpError,
+      connectionState,
+      active: isActive
+    };
+  });
+
+  return {
+    historicalGrants: nonRotated.length,
+    activeConnections,
+    verifiedConnections,
+    expiredConnections,
+    revokedConnections,
+    uniqueConnectedMembers: memberIds.size,
+    activeTokens
+  };
+}
 
 export class OAuthService {
   constructor(

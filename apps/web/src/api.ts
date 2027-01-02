@@ -31,13 +31,26 @@ export async function apiFetch<T>(path: string, opts?: RequestInit & { json?: un
   if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
     headers['x-csrf-token'] = csrfToken;
   }
-  const res = await fetch(path, {
-    ...opts,
-    method,
-    credentials: 'include',
-    headers,
-    body: opts?.json !== undefined ? JSON.stringify(opts.json) : opts?.body
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...opts,
+      method,
+      credentials: 'include',
+      headers,
+      signal: opts?.signal ?? (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(15000) : undefined),
+      body: opts?.json !== undefined ? JSON.stringify(opts.json) : opts?.body
+    });
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    throw new ApiError(
+      0,
+      isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+      isTimeout
+        ? 'Request timed out after 15s. Check your connection or DNS and retry.'
+        : 'Could not reach SSOC server. Check your internet/DNS connection and retry.'
+    );
+  }
   const text = await res.text();
   let data: unknown = null;
   try {

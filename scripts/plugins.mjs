@@ -326,7 +326,7 @@ function buildAll() {
   writeFile(path.join(DIST_REPO_OUT, 'VERSION'), `${pluginVersion}\n`);
   writeFile(
     path.join(DIST_REPO_OUT, 'CHANGELOG.md'),
-    `# SSOC Plugins Changelog\n\n## ${pluginVersion} — ${releaseMeta.publishedAt.slice(0, 10)}\n\n- Bundled 9 thin dynamic SSOC skills retrieving reviewed playbooks via \`ssoc_playbook\`.\n- Added ChatGPT/Codex marketplace (\`.agents/plugins/marketplace.json\`).\n- Added Claude/Claude Code marketplace (\`.claude-plugin/marketplace.json\`).\n- Added Google Antigravity native plugin manifest at repo root and \`plugins/ssoc-antigravity/\`.\n- Remote MCP endpoint: \`${mcpUrl}\`.\n`
+    `# SSOC Plugins Changelog\n\n## ${pluginVersion} — ${releaseMeta.publishedAt.slice(0, 10)}\n\n- Bundled ${SKILL_NAMES.length} thin dynamic SSOC skills retrieving reviewed playbooks via \`ssoc_playbook\`.\n- Added ChatGPT/Codex marketplace (\`.agents/plugins/marketplace.json\`).\n- Added Claude/Claude Code marketplace (\`.claude-plugin/marketplace.json\`).\n- Added Google Antigravity native plugin manifest at repo root and \`plugins/ssoc-antigravity/\`.\n- Remote MCP endpoint: \`${mcpUrl}\`.\n`
   );
   writeFile(
     path.join(DIST_REPO_OUT, 'README.md'),

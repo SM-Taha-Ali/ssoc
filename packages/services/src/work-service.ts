@@ -73,7 +73,7 @@ export class WorkService {
 
   async createInitiative(
     actor: WorkActor,
-    input: { title: string; description?: string; ownerMemberId?: string }
+    input: { title: string; description?: string; ownerMemberId?: string; contributors?: string[] }
   ) {
     const title = input.title.trim();
     if (!title) throw new DomainError('INVALID_INPUT', 'Initiative title is required');
@@ -89,6 +89,7 @@ export class WorkService {
       title,
       description: (input.description ?? '').trim(),
       ownerMemberId,
+      contributors: [...new Set(input.contributors ?? [])],
       status: 'active' as const,
       version: 1,
       createdAt: now,
@@ -110,6 +111,33 @@ export class WorkService {
     return doc;
   }
 
+  async updateInitiative(
+    actor: WorkActor,
+    initiativeId: string,
+    patch: Partial<{ title: string; description: string; ownerMemberId: string; contributors: string[]; status: 'active' | 'paused' | 'completed' | 'archived' }>
+  ) {
+    if (actor.role !== 'owner' && actor.role !== 'manager') {
+      throw new DomainError('FORBIDDEN', 'Only owners or managers can edit initiatives');
+    }
+    if (patch.ownerMemberId) {
+      const m = await this.storage.memberships.findOne({ _id: patch.ownerMemberId, orgId: actor.orgId, status: 'active' });
+      if (!m) throw new DomainError('NOT_FOUND', 'Active owner member not found');
+    }
+    const setPatch: Record<string, unknown> = { updatedAt: this.now() };
+    if (patch.title !== undefined) setPatch.title = patch.title.trim();
+    if (patch.description !== undefined) setPatch.description = patch.description.trim();
+    if (patch.ownerMemberId !== undefined) setPatch.ownerMemberId = patch.ownerMemberId;
+    if (patch.contributors !== undefined) setPatch.contributors = [...new Set(patch.contributors)];
+    if (patch.status !== undefined) setPatch.status = patch.status;
+    const updated = await this.storage.initiatives.findOneAndUpdate(
+      { _id: initiativeId, orgId: actor.orgId },
+      { $set: setPatch, $inc: { version: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!updated) throw new DomainError('NOT_FOUND', 'Initiative not found');
+    return updated;
+  }
+
   async createWorkItem(
     actor: WorkActor,
     input: {
@@ -121,10 +149,12 @@ export class WorkService {
       acceptanceCriteria?: string;
       ownerMemberId?: string;
       proposedOwnerMemberId?: string;
+      plannedContributorId?: string;
       contributors?: string[];
       reviewerMemberId?: string;
       priority?: 'urgent' | 'high' | 'normal' | 'low';
       dueAt?: string;
+      recurrence?: 'none' | 'daily' | 'weekly' | 'monthly';
       zone?: string;
       estimatedMinutes?: number;
       dependencies?: string[];
@@ -183,12 +213,14 @@ export class WorkService {
       acceptanceCriteria: input.acceptanceCriteria?.trim(),
       ownerMemberId: input.ownerMemberId,
       proposedOwnerMemberId: input.proposedOwnerMemberId,
+      plannedContributorId: input.plannedContributorId || undefined,
       contributors: [...new Set(input.contributors ?? [])],
       reviewerMemberId: input.reviewerMemberId,
       requesterMemberId: actor.memberId,
       source: actor.source,
       priority: input.priority ?? 'normal',
       dueAt: input.dueAt ? new Date(input.dueAt) : undefined,
+      recurrence: input.recurrence ?? 'none',
       zone: input.zone ?? actor.zone,
       estimatedMinutes: input.estimatedMinutes,
       dependencies: deps,
@@ -231,6 +263,100 @@ export class WorkService {
       at: now
     });
     return doc;
+  }
+
+  async updateWorkItem(
+    actor: WorkActor,
+    workId: string,
+    patch: Partial<{
+      expectedVersion: number;
+      title: string;
+      deliverable: string;
+      ownerMemberId: string | null;
+      plannedContributorId: string | null;
+      contributors: string[];
+      reviewerMemberId: string | null;
+      priority: 'urgent' | 'high' | 'normal' | 'low';
+      dueAt: string | null;
+      estimatedMinutes: number | null;
+      dependencies: string[];
+      reviewRequired: boolean;
+      requiresArtifact: boolean;
+      recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
+    }>
+  ): Promise<WorkItemDoc> {
+    const existing = await this.storage.workItems.findOne({ _id: workId, orgId: actor.orgId });
+    if (!existing) throw new DomainError('NOT_FOUND', 'Work item not found');
+    if (patch.expectedVersion !== undefined && existing.version !== patch.expectedVersion) {
+      throw new DomainError('STALE', `Work item version mismatch: expected ${patch.expectedVersion}, actual ${existing.version}`, {
+        currentVersion: existing.version
+      });
+    }
+    if (patch.ownerMemberId) {
+      const m = await this.storage.memberships.findOne({ _id: patch.ownerMemberId, orgId: actor.orgId, status: 'active' });
+      if (!m) throw new DomainError('NOT_FOUND', 'Assigned member must be active in this workspace');
+    }
+    if (patch.reviewerMemberId) {
+      const r = await this.storage.memberships.findOne({ _id: patch.reviewerMemberId, orgId: actor.orgId, status: 'active' });
+      if (!r) throw new DomainError('NOT_FOUND', 'Reviewer must be active in this workspace');
+    }
+    const setPatch: Record<string, unknown> = { updatedAt: this.now() };
+    const unsetPatch: Record<string, ''> = {};
+    if (patch.title !== undefined) setPatch.title = patch.title.trim();
+    if (patch.deliverable !== undefined) setPatch.deliverable = patch.deliverable.trim();
+    if (patch.ownerMemberId !== undefined) {
+      if (patch.ownerMemberId) setPatch.ownerMemberId = patch.ownerMemberId;
+      else unsetPatch.ownerMemberId = '';
+    }
+    if (patch.plannedContributorId !== undefined) {
+      if (patch.plannedContributorId) setPatch.plannedContributorId = patch.plannedContributorId;
+      else unsetPatch.plannedContributorId = '';
+    }
+    if (patch.reviewerMemberId !== undefined) {
+      if (patch.reviewerMemberId) setPatch.reviewerMemberId = patch.reviewerMemberId;
+      else unsetPatch.reviewerMemberId = '';
+    }
+    if (patch.contributors !== undefined) setPatch.contributors = [...new Set(patch.contributors)];
+    if (patch.priority !== undefined) setPatch.priority = patch.priority;
+    if (patch.dueAt !== undefined) {
+      if (patch.dueAt) setPatch.dueAt = new Date(patch.dueAt);
+      else unsetPatch.dueAt = '';
+    }
+    if (patch.estimatedMinutes !== undefined) {
+      if (typeof patch.estimatedMinutes === 'number') setPatch.estimatedMinutes = patch.estimatedMinutes;
+      else unsetPatch.estimatedMinutes = '';
+    }
+    if (patch.dependencies !== undefined) {
+      const deps = [...new Set(patch.dependencies)];
+      await this.assertNoCycle(actor.orgId, workId, deps);
+      setPatch.dependencies = deps;
+    }
+    if (patch.reviewRequired !== undefined) setPatch.reviewRequired = Boolean(patch.reviewRequired);
+    if (patch.requiresArtifact !== undefined) setPatch.requiresArtifact = Boolean(patch.requiresArtifact);
+    if (patch.recurrence !== undefined) setPatch.recurrence = patch.recurrence;
+
+    const updateDoc: Record<string, unknown> = { $set: setPatch, $inc: { version: 1 } };
+    if (Object.keys(unsetPatch).length > 0) updateDoc.$unset = unsetPatch;
+    const updated = await this.storage.workItems.findOneAndUpdate(
+      { _id: workId, orgId: actor.orgId },
+      updateDoc,
+      { returnDocument: 'after' }
+    );
+    if (!updated) throw new DomainError('NOT_FOUND', 'Work item not found');
+    await appendEventAndOutbox(this.storage, undefined, {
+      orgId: actor.orgId,
+      dealId: updated.parentType === 'deal' ? updated.parentId : undefined,
+      entityType: 'work_item',
+      entityId: workId,
+      type: 'work.updated',
+      actorMemberId: actor.memberId,
+      actorRole: actor.role,
+      source: actor.source === 'system' ? 'worker' : actor.source,
+      summary: `Updated work item "${updated.title}"`,
+      revision: updated.version,
+      at: this.now()
+    });
+    return updated;
   }
 
   async addArtifact(
@@ -491,12 +617,25 @@ export class WorkService {
     if (filters?.reviewOnly) q.status = 'in_review';
 
     const nowMs = this.now().getTime();
-    const [items, initiatives, deals, members] = await Promise.all([
+    const [items, allOrgWork, initiatives, deals, members, plannedContributors] = await Promise.all([
       this.storage.workItems.find(q).sort({ orderIndex: 1, createdAt: -1 }).toArray(),
+      this.storage.workItems.find({ orgId: actor.orgId, parentType: 'initiative' }, { projection: { parentId: 1, status: 1 } }).toArray(),
       this.storage.initiatives.find({ orgId: actor.orgId }).sort({ createdAt: -1 }).toArray(),
       this.storage.deals.find({ orgId: actor.orgId }, { projection: { _id: 1, title: 1, stage: 1 } }).toArray(),
-      this.storage.memberships.find({ orgId: actor.orgId, status: 'active' }, { projection: { _id: 1, name: 1, email: 1, role: 1 } }).toArray()
+      this.storage.memberships.find({ orgId: actor.orgId, status: 'active' }, { projection: { _id: 1, name: 1, email: 1, role: 1 } }).toArray(),
+      this.storage.plannedContributors.find({ orgId: actor.orgId, mappedMemberId: { $exists: false } }).sort({ createdAt: 1 }).toArray()
     ]);
+
+    const enrichedInitiatives = initiatives.map((ini) => {
+      const children = allOrgWork.filter((w) => w.parentId === ini._id && w.status !== 'cancelled');
+      const completed = children.filter((w) => w.status === 'completed').length;
+      return {
+        ...ini,
+        taskCount: children.length,
+        completedCount: completed,
+        progressPct: children.length ? Math.round((completed / children.length) * 100) : 0
+      };
+    });
 
     const enriched = items.map((w) => ({
       ...w,
@@ -508,7 +647,7 @@ export class WorkService {
     }
     for (const w of enriched) counts[w.status] = (counts[w.status] ?? 0) + 1;
 
-    return { items: enriched, initiatives, deals, members, counts };
+    return { items: enriched, initiatives: enrichedInitiatives, deals, members, plannedContributors, counts };
   }
 
   async updateMemberCapability(
@@ -546,11 +685,92 @@ export class WorkService {
     return updated;
   }
 
+  async createPlannedContributor(
+    actor: WorkActor,
+    input: {
+      name: string;
+      targetEmail?: string;
+      proposedRole: string;
+      strengths?: string[];
+      responsibilities?: string;
+      supervision?: 'independent' | 'supervised';
+      reviewerEligible?: boolean;
+      weeklyDeliveryMinutes?: number;
+    }
+  ) {
+    if (actor.role !== 'owner' && actor.role !== 'manager') {
+      throw new DomainError('FORBIDDEN', 'Only owners or managers can add planned contributors');
+    }
+    const name = input.name.trim();
+    if (!name || !input.proposedRole.trim()) {
+      throw new DomainError('INVALID_INPUT', 'name and proposedRole are required');
+    }
+    const now = this.now();
+    const doc = {
+      _id: newId('plc'),
+      orgId: actor.orgId,
+      name,
+      targetEmail: input.targetEmail?.trim().toLowerCase() || undefined,
+      proposedRole: input.proposedRole.trim(),
+      strengths: input.strengths ?? [],
+      responsibilities: (input.responsibilities ?? '').trim(),
+      supervision: input.supervision ?? 'independent',
+      reviewerEligible: Boolean(input.reviewerEligible),
+      weeklyDeliveryMinutes: input.weeklyDeliveryMinutes,
+      createdByMemberId: actor.memberId,
+      createdAt: now,
+      updatedAt: now
+    };
+    await this.storage.plannedContributors.insertOne(doc);
+    return doc;
+  }
+
+  async mapPlannedContributorToMember(actor: WorkActor, plannedId: string, memberId: string) {
+    if (actor.role !== 'owner' && actor.role !== 'manager') {
+      throw new DomainError('FORBIDDEN', 'Only owners or managers can map planned contributors');
+    }
+    const [planned, mem] = await Promise.all([
+      this.storage.plannedContributors.findOne({ _id: plannedId, orgId: actor.orgId }),
+      this.storage.memberships.findOne({ _id: memberId, orgId: actor.orgId, status: 'active' })
+    ]);
+    if (!planned) throw new DomainError('NOT_FOUND', 'Planned contributor not found');
+    if (!mem) throw new DomainError('NOT_FOUND', 'Active member not found');
+    const now = this.now();
+    await this.storage.plannedContributors.updateOne(
+      { _id: plannedId, orgId: actor.orgId },
+      { $set: { mappedMemberId: memberId, mappedAt: now, updatedAt: now } }
+    );
+    await this.storage.memberships.updateOne(
+      { _id: memberId, orgId: actor.orgId },
+      {
+        $set: {
+          capabilityProfile: {
+            preferredRole: mem.capabilityProfile?.preferredRole ?? planned.proposedRole,
+            strengths: mem.capabilityProfile?.strengths?.length ? mem.capabilityProfile.strengths : planned.strengths,
+            supervision: mem.capabilityProfile?.supervision ?? planned.supervision,
+            reviewerEligible: mem.capabilityProfile?.reviewerEligible ?? planned.reviewerEligible,
+            weeklyDeliveryMinutes: mem.capabilityProfile?.weeklyDeliveryMinutes ?? planned.weeklyDeliveryMinutes,
+            notes: mem.capabilityProfile?.notes ?? planned.responsibilities,
+            confirmedAt: mem.capabilityProfile?.confirmedAt ?? now
+          },
+          updatedAt: now
+        },
+        $inc: { version: 1 }
+      }
+    );
+    const taskRes = await this.storage.workItems.updateMany(
+      { orgId: actor.orgId, plannedContributorId: plannedId, $or: [{ ownerMemberId: { $exists: false } }, { ownerMemberId: null as unknown as string }] },
+      { $set: { ownerMemberId: memberId, updatedAt: now }, $inc: { version: 1 } }
+    );
+    return { plannedId, memberId, reassignedTasks: taskRes.modifiedCount };
+  }
+
   async getTeamDirectory(actor: WorkActor) {
     const now = this.now();
-    const [members, invitations, workCounts, dealCounts, coverages] = await Promise.all([
+    const [members, invitations, plannedContributors, workCounts, dealCounts, coverages] = await Promise.all([
       this.storage.memberships.find({ orgId: actor.orgId }).sort({ createdAt: 1 }).toArray(),
       this.storage.invitations.find({ orgId: actor.orgId }).sort({ createdAt: -1 }).toArray(),
+      this.storage.plannedContributors.find({ orgId: actor.orgId }).sort({ createdAt: 1 }).toArray(),
       this.storage.workItems
         .find({ orgId: actor.orgId, status: { $in: ['ready', 'in_progress', 'in_review', 'waiting'] } }, { projection: { ownerMemberId: 1, estimatedMinutes: 1 } })
         .toArray(),
@@ -583,6 +803,7 @@ export class WorkService {
         };
       }),
       invitations,
+      plannedContributors,
       coverages
     };
   }

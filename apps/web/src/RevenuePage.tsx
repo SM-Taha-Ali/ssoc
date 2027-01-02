@@ -74,7 +74,7 @@ export function RevenuePage() {
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['revenue'],
     queryFn: () => apiFetch<RevenueData>('/v2/revenue')
   });
@@ -108,7 +108,17 @@ export function RevenuePage() {
     }
   }
 
-  if (isLoading || !data) return <TablePageSkeleton rows={4} cards={3} />;
+  if (isLoading) return <TablePageSkeleton rows={4} cards={3} />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load revenue'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
   const fmtList = (arr: Array<{ minor: number; currency: string }>) =>
     arr.length === 0 ? '—' : arr.map((m) => formatMoney(m)).join(' · ');
 

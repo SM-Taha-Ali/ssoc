@@ -65,7 +65,7 @@ async function seed() {
   await services.auth.verifyEmail(hassanReg.verifyToken!);
   const hassanLogin = await services.auth.login({ email: 'hassan@quminai.example', password: 'DevPassword123!' });
   const hassanSes = await services.auth.authenticateSession(hassanLogin.sessionToken);
-  await services.auth.acceptInvitation(hassanSes, inv.inviteToken, 'Asia/Karachi');
+  await services.auth.acceptInvitation(hassanSes, inv.inviteToken!, 'Asia/Karachi');
 
   // Create approved campaign
   const cmp = await services.auth.createCampaign(tahaAuthed, {

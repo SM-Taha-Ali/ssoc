@@ -8,6 +8,7 @@ import { CardsSkeleton, DetailSkeleton, SettingsSkeleton, TablePageSkeleton } fr
 import {
   CapacityFormCard,
   CommercialPolicyTab,
+  EmailDeliveryTab,
   LegalIdentityTab,
   OrganizationTab,
   ProofLibraryTab,
@@ -66,21 +67,48 @@ export function CompanyPage() {
   );
 }
 
+interface CampaignRow {
+  _id: string;
+  name: string;
+  market: string;
+  segment: string;
+  route: string;
+  active: boolean;
+  status?: 'draft' | 'pending_review' | 'active' | 'paused' | 'ended' | 'archived';
+  budgetMinutes: number;
+  stopRule: string;
+  offer?: string;
+  buyerRole?: string;
+  objective?: string;
+  targetBuyers?: string;
+  sourceStrategy?: string;
+  qualificationReasoning?: string;
+  experiments?: string;
+  version?: number;
+}
+
 export function ResearchPage() {
   const qc = useQueryClient();
   const [showNew, setShowNew] = useState(false);
+  const [editing, setEditing] = useState<CampaignRow | null>(null);
+  const [historyCamp, setHistoryCamp] = useState<{ name: string; history: Array<{ version: number; status: string; summary: string; at: string }> } | null>(null);
   const [name, setName] = useState('');
   const [market, setMarket] = useState('');
   const [segment, setSegment] = useState('');
   const [buyerRole, setBuyerRole] = useState('Operations / Delivery Lead');
   const [offer, setOffer] = useState('');
+  const [objective, setObjective] = useState('');
+  const [targetBuyers, setTargetBuyers] = useState('');
+  const [sourceStrategy, setSourceStrategy] = useState('');
+  const [qualReasoning, setQualReasoning] = useState('');
+  const [experiments, setExperiments] = useState('');
   const [route, setRoute] = useState('email');
   const [budgetMinutes, setBudgetMinutes] = useState(60);
   const [stopRule, setStopRule] = useState('Stop after 15 verified contacts with 0 positive replies');
   const [errMsg, setErrMsg] = useState('');
   const [okMsg, setOkMsg] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['research'],
     queryFn: () => apiFetch<{
       studies: Array<{ _id: string; question: string; date: string; contrary: string; decision: string; revisit: string; results: Array<{ market: string; channel: string; sample: number; eligible: number; unknown: number; costMinutes: number; recommendation: string }> }>;
@@ -92,9 +120,28 @@ export function ResearchPage() {
           risksAndAssumptions?: string; sources?: string[]; evaluationCriteria?: string;
         };
       }>;
-      campaigns: Array<{ _id: string; name: string; market: string; segment: string; route: string; active: boolean; budgetMinutes: number; stopRule: string; offer?: string; buyerRole?: string }>;
+      campaigns: CampaignRow[];
     }>('/v2/research')
   });
+
+  function resetForm() {
+    setName(''); setMarket(''); setSegment(''); setBuyerRole('Operations / Delivery Lead');
+    setOffer(''); setObjective(''); setTargetBuyers(''); setSourceStrategy('');
+    setQualReasoning(''); setExperiments(''); setRoute('email'); setBudgetMinutes(60);
+    setStopRule('Stop after 15 verified contacts with 0 positive replies');
+    setEditing(null);
+  }
+
+  function startEdit(c: CampaignRow) {
+    setEditing(c);
+    setName(c.name); setMarket(c.market); setSegment(c.segment);
+    setBuyerRole(c.buyerRole ?? ''); setOffer(c.offer ?? '');
+    setObjective(c.objective ?? ''); setTargetBuyers(c.targetBuyers ?? '');
+    setSourceStrategy(c.sourceStrategy ?? ''); setQualReasoning(c.qualificationReasoning ?? '');
+    setExperiments(c.experiments ?? ''); setRoute(c.route);
+    setBudgetMinutes(c.budgetMinutes); setStopRule(c.stopRule);
+    setShowNew(true);
+  }
 
   async function decidePlan(id: string, decision: 'activated' | 'rejected') {
     setErrMsg('');
@@ -111,57 +158,83 @@ export function ResearchPage() {
     }
   }
 
-  async function toggleCampaign(id: string, active: boolean) {
-    setErrMsg('');
+  async function transitionCamp(id: string, action: 'submit_review' | 'approve' | 'activate' | 'pause' | 'resume' | 'archive') {
+    setErrMsg(''); setOkMsg('');
     try {
-      await apiFetch(`/v2/workspaces/campaigns/${id}`, { method: 'PATCH', json: { active } });
+      await apiFetch(`/v2/workspaces/campaigns/${id}/transition`, { method: 'POST', json: { action } });
+      setOkMsg(`Campaign updated (${action.replace(/_/g, ' ')}).`);
       await qc.invalidateQueries({ queryKey: ['research'] });
       await qc.invalidateQueries({ queryKey: ['today'] });
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Failed to update campaign');
+      setErrMsg(err instanceof Error ? err.message : 'Failed to transition campaign');
     }
   }
 
-  async function createCampaign(e: React.FormEvent) {
-    e.preventDefault();
-    setErrMsg('');
-    setOkMsg('');
+  async function viewHistory(c: CampaignRow) {
     try {
-      await apiFetch('/v2/workspaces/campaigns', {
-        method: 'POST',
-        json: {
-          name: name.trim(),
-          market: market.trim(),
-          segment: segment.trim(),
-          buyerRole: buyerRole.trim(),
-          offer: offer.trim(),
-          route: route.trim(),
-          budgetMinutes: Number(budgetMinutes),
-          stopRule: stopRule.trim(),
-          sourcePermissions: ['permitted_public'],
-          active: true
-        }
-      });
-      setName(''); setMarket(''); setSegment(''); setOffer('');
-      setShowNew(false);
-      setOkMsg('Campaign created and activated.');
+      const res = await apiFetch<{ name: string; history: Array<{ version: number; status: string; summary: string; at: string }> }>(`/v2/workspaces/campaigns/${c._id}/history`);
+      setHistoryCamp(res);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to load campaign history');
+    }
+  }
+
+  async function submitCampaign(mode: 'draft' | 'active') {
+    setErrMsg(''); setOkMsg('');
+    const payload = {
+      name: name.trim(),
+      market: market.trim(),
+      segment: segment.trim(),
+      buyerRole: buyerRole.trim(),
+      offer: offer.trim(),
+      objective: objective.trim() || undefined,
+      targetBuyers: targetBuyers.trim() || undefined,
+      sourceStrategy: sourceStrategy.trim() || undefined,
+      qualificationReasoning: qualReasoning.trim() || undefined,
+      experiments: experiments.trim() || undefined,
+      route: route.trim(),
+      budgetMinutes: Number(budgetMinutes),
+      stopRule: stopRule.trim()
+    };
+    try {
+      if (editing) {
+        await apiFetch(`/v2/workspaces/campaigns/${editing._id}`, { method: 'PATCH', json: payload });
+        setOkMsg(`Campaign "${payload.name}" updated (version incremented).`);
+      } else {
+        await apiFetch('/v2/workspaces/campaigns', {
+          method: 'POST',
+          json: { ...payload, sourcePermissions: ['permitted_public'], status: mode, active: mode === 'active' }
+        });
+        setOkMsg(mode === 'active' ? 'Campaign created and activated.' : 'Campaign saved as draft.');
+      }
+      resetForm(); setShowNew(false);
       await qc.invalidateQueries({ queryKey: ['research'] });
       await qc.invalidateQueries({ queryKey: ['today'] });
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : 'Failed to create campaign');
+      setErrMsg(err instanceof Error ? err.message : 'Failed to save campaign');
     }
   }
 
   if (isLoading) return <TablePageSkeleton rows={4} />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load Research & Campaigns'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="page">
       <div className="page-header">
         <div>
           <h1>Research &amp; Campaigns</h1>
-          <div className="row-sub">International market studies, AI campaign recommendations, and owner-approved campaigns</div>
+          <div className="row-sub">International market studies, draft/review campaign lifecycle, version history, and active campaigns</div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowNew((v) => !v)}>
+        <button type="button" className="btn btn-primary" onClick={() => { if (showNew) { resetForm(); setShowNew(false); } else setShowNew(true); }}>
           {showNew ? 'Close' : <><Plus size={15} /> New campaign</>}
         </button>
       </div>
@@ -170,8 +243,8 @@ export function ResearchPage() {
       {errMsg && <div className="alert bad" role="alert">{errMsg}</div>}
 
       {showNew && (
-        <form onSubmit={createCampaign} className="panel panel-pad" style={{ marginBottom: 24 }}>
-          <h2>Create campaign (owner)</h2>
+        <form onSubmit={(e) => { e.preventDefault(); void submitCampaign('draft'); }} className="panel panel-pad" style={{ marginBottom: 24 }}>
+          <h2>{editing ? `Edit campaign: ${editing.name}` : 'Create campaign'}</h2>
           <div className="form-grid-2">
             <div className="field"><label htmlFor="c-name">Campaign name</label><input id="c-name" required value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. US HubSpot Agencies Pilot" /></div>
             <div className="field"><label htmlFor="c-mkt">Target market / country</label><input id="c-mkt" required value={market} onChange={(e) => setMarket(e.target.value)} placeholder="e.g. United States / UK / Canada" /></div>
@@ -181,32 +254,68 @@ export function ResearchPage() {
             <div className="field"><label htmlFor="c-route">Acquisition channel</label><input id="c-route" required value={route} onChange={(e) => setRoute(e.target.value)} placeholder="email, manual, partner" /></div>
             <div className="field"><label htmlFor="c-bgt">Weekly budget (minutes)</label><input id="c-bgt" type="number" min={10} required value={budgetMinutes} onChange={(e) => setBudgetMinutes(Number(e.target.value))} /></div>
             <div className="field"><label htmlFor="c-stop">Evaluation / stop rule</label><input id="c-stop" required value={stopRule} onChange={(e) => setStopRule(e.target.value)} /></div>
+            <div className="field"><label>Objective</label><input value={objective} onChange={(e) => setObjective(e.target.value)} placeholder="Commercial goal for this campaign" /></div>
+            <div className="field"><label>Target buyers</label><input value={targetBuyers} onChange={(e) => setTargetBuyers(e.target.value)} placeholder="Specific firmographic & role cues" /></div>
+            <div className="field"><label>Source strategy</label><input value={sourceStrategy} onChange={(e) => setSourceStrategy(e.target.value)} placeholder="Permitted public sources" /></div>
+            <div className="field"><label>Qualification reasoning</label><input value={qualReasoning} onChange={(e) => setQualReasoning(e.target.value)} placeholder="Contextual criteria (never keywords only)" /></div>
           </div>
-          <button type="submit" className="btn btn-primary">Create &amp; activate campaign</button>
+          <div className="field"><label>Experiments &amp; notes</label><textarea rows={2} value={experiments} onChange={(e) => setExperiments(e.target.value)} placeholder="Hypotheses to test and compare against baseline" /></div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="submit" className="btn btn-primary">{editing ? 'Save revision' : 'Save draft'}</button>
+            {!editing && (
+              <button type="button" className="btn" onClick={() => void submitCampaign('active')}>Create &amp; activate campaign</button>
+            )}
+          </div>
         </form>
       )}
 
-      <h2>Active &amp; paused campaigns ({data?.campaigns.length ?? 0})</h2>
+      {historyCamp && (
+        <div className="panel panel-pad" style={{ marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>Version history — {historyCamp.name}</h2>
+            <button type="button" className="btn" onClick={() => setHistoryCamp(null)}>Close</button>
+          </div>
+          {historyCamp.history.length === 0 ? (
+            <div className="row-sub">No version entries recorded before this update.</div>
+          ) : historyCamp.history.slice().reverse().map((h) => (
+            <div key={h.version} style={{ padding: '8px 0', borderTop: '1px solid var(--border)', fontSize: 13, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+              <div><b>v{h.version}</b> · <span className="pill">{h.status}</span> · {h.summary}</div>
+              <span className="row-sub tabular">{new Date(h.at).toLocaleString()}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <h2>Campaigns ({data?.campaigns.length ?? 0})</h2>
       <div className="panel table-wrap" style={{ marginBottom: 24 }}>
         <table className="data-table">
-          <thead><tr><th>Campaign</th><th>Market</th><th>Route</th><th>Budget</th><th>Stop rule</th><th>Status</th><th>Action</th></tr></thead>
+          <thead><tr><th>Campaign</th><th>Market</th><th>Route</th><th>Budget</th><th>Stop rule</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             {(data?.campaigns ?? []).length === 0 ? (
-              <tr><td colSpan={7} className="row-sub">No campaigns configured yet. Create one above or ask your AI assistant to propose an international market study and campaign plan.</td></tr>
-            ) : (data?.campaigns ?? []).map((c) => (
-              <tr key={c._id}>
-                <td><b>{c.name}</b><div className="row-sub">{c.segment}{c.offer ? ` · ${c.offer}` : ''}</div></td>
-                <td>{c.market}</td>
-                <td>{c.route}</td>
-                <td className="tabular">{c.budgetMinutes} min</td>
-                <td>{c.stopRule}</td>
-                <td><span className={`pill ${c.active ? 'ok' : ''}`}>{c.active ? 'Active' : 'Paused'}</span></td>
-                <td style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => void toggleCampaign(c._id, !c.active)}>{c.active ? 'Pause' : 'Resume'}</button>
-                  <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => void apiFetch(`/v2/workspaces/campaigns/${c._id}/clone`, { method: 'POST' }).then(() => qc.invalidateQueries({ queryKey: ['research'] }))}>Clone</button>
-                </td>
-              </tr>
-            ))}
+              <tr><td colSpan={7} className="row-sub">No campaigns configured yet. Save a draft above or ask your AI assistant to propose a market study and campaign plan.</td></tr>
+            ) : (data?.campaigns ?? []).map((c) => {
+              const st = c.status ?? (c.active ? 'active' : 'paused');
+              return (
+                <tr key={c._id}>
+                  <td><b>{c.name}</b> <span className="row-sub">v{c.version ?? 1}</span><div className="row-sub">{c.segment}{c.offer ? ` · ${c.offer}` : ''}</div></td>
+                  <td>{c.market}</td>
+                  <td>{c.route}</td>
+                  <td className="tabular">{c.budgetMinutes} min</td>
+                  <td>{c.stopRule}</td>
+                  <td><span className={`pill ${st === 'active' ? 'ok' : st === 'archived' ? 'bad' : 'warn'}`}>{st.replace(/_/g, ' ')}</span></td>
+                  <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => startEdit(c)}>Edit</button>
+                    {st === 'draft' && <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void transitionCamp(c._id, 'submit_review')}>Submit</button>}
+                    {(st === 'draft' || st === 'pending_review') && <button type="button" className="btn btn-primary" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void transitionCamp(c._id, 'approve')}>Approve &amp; activate</button>}
+                    {st === 'active' && <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void transitionCamp(c._id, 'pause')}>Pause</button>}
+                    {st === 'paused' && <button type="button" className="btn btn-primary" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void transitionCamp(c._id, 'resume')}>Resume</button>}
+                    {st !== 'archived' && <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void transitionCamp(c._id, 'archive')}>Archive</button>}
+                    <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void apiFetch(`/v2/workspaces/campaigns/${c._id}/clone`, { method: 'POST' }).then(() => qc.invalidateQueries({ queryKey: ['research'] }))}>Clone</button>
+                    <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 8px' }} onClick={() => void viewHistory(c)}>History</button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -289,7 +398,7 @@ export function ResearchPage() {
 }
 
 export function CalendarPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['calendar'],
     queryFn: () => apiFetch<{
       meetings: Array<{ _id: string; dealId: string; dealTitle: string; start: string; end: string; zone: string; status: string; notes: string }>;
@@ -297,6 +406,16 @@ export function CalendarPage() {
     }>('/v2/calendar')
   });
   if (isLoading) return <CardsSkeleton count={3} />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load calendar'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
 
   const fmt = (iso: string, tz: string) =>
     new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
@@ -338,19 +457,37 @@ export function CalendarPage() {
 }
 
 export function ReportsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['reports'],
     queryFn: () => apiFetch<{
       totalDeals: number;
       stages: Record<string, number>;
       byPlaybookVersion?: Record<string, { qualified: number; hold: number; disqualified: number; won: number; note: string }>;
+      connectionStats?: {
+        historicalGrants: number;
+        activeConnections: number;
+        verifiedConnections: number;
+        expiredConnections: number;
+        revokedConnections: number;
+        uniqueConnectedMembers: number;
+      };
       collectedByCurrency: Array<{ minor: number; currency: string }>;
       pendingByCurrency: Array<{ minor: number; currency: string }>;
       reversedByCurrency: Array<{ minor: number; currency: string }>;
       limitations: string[];
     }>('/v2/reports')
   });
-  if (isLoading || !data) return <TablePageSkeleton rows={4} cards={4} />;
+  if (isLoading) return <TablePageSkeleton rows={4} cards={4} />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load reports'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
 
   const fmtList = (list: Array<{ minor: number; currency: string }>) =>
     list.length === 0 ? '$0' : list.map((m) => formatMoney(m)).join(' · ');
@@ -370,6 +507,20 @@ export function ReportsPage() {
         <div className="stat-card"><div className="label">Pending verification</div><div className="value">{fmtList(data.pendingByCurrency)}</div></div>
         <div className="stat-card"><div className="label">Reversed / refunded</div><div className="value">{fmtList(data.reversedByCurrency)}</div></div>
       </div>
+
+      {data.connectionStats && (
+        <div className="panel panel-pad" style={{ marginBottom: 20 }}>
+          <h2>Connected agent counts (canonical)</h2>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
+            <span className="pill ok">Active: {data.connectionStats.activeConnections}</span>
+            <span className="pill ok">Verified MCP: {data.connectionStats.verifiedConnections}</span>
+            <span className="pill">Unique members: {data.connectionStats.uniqueConnectedMembers}</span>
+            <span className="pill warn">Expired: {data.connectionStats.expiredConnections}</span>
+            <span className="pill">Revoked: {data.connectionStats.revokedConnections}</span>
+            <span className="pill">Historical grants: {data.connectionStats.historicalGrants}</span>
+          </div>
+        </div>
+      )}
 
       <div className="panel panel-pad" style={{ marginBottom: 20 }}>
         <h2>Stage distribution</h2>
@@ -561,12 +712,13 @@ export function ActivityPage() {
   );
 }
 
-type SettingsTabId = 'organization' | 'services' | 'policy' | 'legal' | 'proof' | 'team' | 'agents' | 'leave';
+type SettingsTabId = 'organization' | 'services' | 'policy' | 'legal' | 'email' | 'proof' | 'team' | 'agents' | 'leave';
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'organization', label: 'Organization' },
   { id: 'services', label: 'Services & offers' },
   { id: 'policy', label: 'Commercial policy' },
   { id: 'legal', label: 'Legal & financial' },
+  { id: 'email', label: 'Email delivery' },
   { id: 'proof', label: 'Proof library' },
   { id: 'team', label: 'Team & capacity' },
   { id: 'agents', label: 'Connected agents' },
@@ -595,11 +747,19 @@ export function SettingsPage() {
     else { setMsg(text); setErrMsg(''); }
   };
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<{
       organization: OrgSettingsDoc;
       currentUserRole?: string;
+      connectionStats?: {
+        historicalGrants: number;
+        activeConnections: number;
+        verifiedConnections: number;
+        expiredConnections: number;
+        revokedConnections: number;
+        uniqueConnectedMembers: number;
+      };
       configProposals?: ConfigProposalRecord[];
       mcpEndpoint: string;
       intelligence?: { release: string; pluginVersion: string; minPluginVersion: string; digest: string; playbookCount: number };
@@ -609,6 +769,26 @@ export function SettingsPage() {
       grants: GrantRecord[];
       coverages: Array<{ _id: string; status: string; start: string; end: string; dealIds: string[] }>;
     }>('/v2/settings')
+  });
+
+  const { data: emailData, refetch: refetchEmail } = useQuery({
+    queryKey: ['settings-email'],
+    queryFn: () => apiFetch<{
+      config: {
+        activeProvider: 'gmail_api' | 'resend' | 'unconfigured';
+        configured: boolean;
+        fromAddress: string;
+        fromName: string;
+        requestedProvider: string;
+        providers: {
+          gmail_api: { configured: boolean; modes: string[] };
+          resend: { configured: boolean; envVars: string[] };
+        };
+        workspaceAliasGuide: string[];
+      };
+      deliveries: Array<{ _id: string; kind: string; to: string; subject?: string; provider: string; status: 'sent' | 'failed' | 'unconfigured'; error?: string; attemptCount?: number; at: string }>;
+    }>('/v2/settings/email'),
+    enabled: Boolean(data?.currentUserRole === 'owner' && tab === 'email')
   });
 
   const refreshAll = async () => {
@@ -632,7 +812,17 @@ export function SettingsPage() {
     }
   }
 
-  if (isLoading || !data) return <SettingsSkeleton />;
+  if (isLoading) return <SettingsSkeleton />;
+  if (error || !data) {
+    return (
+      <main className="page">
+        <div className="alert bad" role="alert">
+          {error instanceof Error ? error.message : 'Failed to load workspace settings'}
+          <button type="button" className="btn" style={{ marginLeft: 12 }} onClick={() => void refetch()}>Retry</button>
+        </div>
+      </main>
+    );
+  }
 
   const isOwner = data.currentUserRole === 'owner';
   const pendingProps = (data.configProposals ?? []).filter((p) => p.status === 'pending_owner_review').length;
@@ -670,6 +860,10 @@ export function SettingsPage() {
 
       {tab === 'legal' && (
         <LegalIdentityTab org={data.organization} isOwner={isOwner} onSaved={refreshAll} onNotice={notice} />
+      )}
+
+      {tab === 'email' && (
+        <EmailDeliveryTab isOwner={isOwner} emailData={emailData} onRefresh={async () => { await refetchEmail(); }} onNotice={notice} />
       )}
 
       {tab === 'proof' && (
@@ -723,13 +917,25 @@ export function SettingsPage() {
       )}
 
       {tab === 'agents' && (
-        <ConnectedAgentsTab
-          mcpEndpoint={data.mcpEndpoint}
-          intelligence={data.intelligence}
-          pluginDownloads={data.pluginDownloads}
-          grants={data.grants}
-          onRefresh={refreshAll}
-        />
+        <div style={{ display: 'grid', gap: 16 }}>
+          {data.connectionStats && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+              <span className="pill ok">Active: {data.connectionStats.activeConnections}</span>
+              <span className="pill ok">Verified: {data.connectionStats.verifiedConnections}</span>
+              <span className="pill">Unique members: {data.connectionStats.uniqueConnectedMembers}</span>
+              <span className="pill warn">Expired: {data.connectionStats.expiredConnections}</span>
+              <span className="pill">Revoked: {data.connectionStats.revokedConnections}</span>
+              <span className="pill">Historical grants: {data.connectionStats.historicalGrants}</span>
+            </div>
+          )}
+          <ConnectedAgentsTab
+            mcpEndpoint={data.mcpEndpoint}
+            intelligence={data.intelligence}
+            pluginDownloads={data.pluginDownloads}
+            grants={data.grants}
+            onRefresh={refreshAll}
+          />
+        </div>
       )}
 
       {tab === 'leave' && (

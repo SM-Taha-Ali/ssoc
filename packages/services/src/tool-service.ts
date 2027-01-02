@@ -51,6 +51,7 @@ import {
   isBusinessContextApproved
 } from './onboarding.js';
 import { WorkService } from './work-service.js';
+import { computeOAuthConnectionStats } from './oauth-service.js';
 import type { Principal, ServiceConfig, ToolCallEnvelope } from './types.js';
 
 const PAGE_SIZE = 25;
@@ -577,7 +578,8 @@ export class ToolService {
     now: Date
   ) {
     const localDate = formatDateInZone(now, member.zone);
-    const [campaigns, totalCampaigns, freshRows, activeRun, coverActive, capData, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, learningsCount] = await Promise.all([
+    const bundle = this.getIntelligence();
+    const [campaigns, totalCampaigns, freshRows, activeRun, coverActive, capData, connStats, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, learningsCount] = await Promise.all([
       this.storage.campaigns.find({ orgId: org._id, active: true }).sort({ createdAt: 1 }).toArray(),
       this.storage.campaigns.countDocuments({ orgId: org._id }),
       this.storage.freshness.find({ orgId: org._id }).toArray(),
@@ -590,7 +592,7 @@ export class ToolService {
         end: { $gt: now }
       }),
       this.computeMemberCapacity(org, member, now),
-      this.storage.oauthTokens.countDocuments({ orgId: org._id, revokedAt: { $exists: false } }),
+      computeOAuthConnectionStats(this.storage, org._id, bundle.minPluginVersion, now),
       this.storage.studies.countDocuments({ orgId: org._id }),
       this.storage.configProposals.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
       this.storage.campaignPlans.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
@@ -598,7 +600,7 @@ export class ToolService {
       this.storage.commercialLearnings.countDocuments({ orgId: org._id })
     ]);
     const onboarding = computeOnboardingReadiness(org, {
-      connectedAgents,
+      connectedAgents: connStats.activeConnections,
       studies: studiesCount,
       activeCampaigns: campaigns.length,
       totalCampaigns,
@@ -609,7 +611,6 @@ export class ToolService {
       activeRunToday: Boolean(activeRun && activeRun.status === 'running')
     });
     const businessContext = buildBusinessContextSummary(org, learningsCount, pendingConfigProposals);
-    const bundle = this.getIntelligence();
     const inboxFresh = freshRows.find((f) => f.source === 'inbox');
     const calFresh = freshRows.find((f) => f.source === 'calendar');
     const lastOk = freshRows
@@ -1594,10 +1595,11 @@ export class ToolService {
     const includeDraft = Boolean(args.includeDraft);
     const localDate = formatDateInZone(now, member.zone);
 
-    const [activeCampaigns, totalCampaigns, connectedAgents, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRun, learnings] = await Promise.all([
+    const bundle = this.getIntelligence();
+    const [activeCampaigns, totalCampaigns, connStats, studiesCount, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRun, learnings] = await Promise.all([
       this.storage.campaigns.countDocuments({ orgId: org._id, active: true }),
       this.storage.campaigns.countDocuments({ orgId: org._id }),
-      this.storage.oauthTokens.countDocuments({ orgId: org._id, revokedAt: { $exists: false } }),
+      computeOAuthConnectionStats(this.storage, org._id, bundle.minPluginVersion, now),
       this.storage.studies.countDocuments({ orgId: org._id }),
       this.storage.configProposals.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
       this.storage.campaignPlans.countDocuments({ orgId: org._id, status: 'pending_owner_review' }),
@@ -1609,7 +1611,7 @@ export class ToolService {
     ]);
     const summaryObj = buildBusinessContextSummary(org, learnings.length, pendingConfigProposals);
     const onboarding = computeOnboardingReadiness(org, {
-      connectedAgents,
+      connectedAgents: connStats.activeConnections,
       studies: studiesCount,
       activeCampaigns,
       totalCampaigns,

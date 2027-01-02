@@ -6,6 +6,7 @@ import { DomainError, formatDateInZone, sumMoneyByCurrency } from '@ssoc/domain'
 import {
   buildBusinessContextSummary,
   computeBusinessContextMissing,
+  computeOAuthConnectionStats,
   computeOnboardingReadiness,
   extractBusinessContextSections,
   newId,
@@ -603,6 +604,30 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     })
   );
   app.post(
+    '/v2/workspaces/campaigns/:id/transition',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.transitionCampaign(
+        getWebPrincipal(req),
+        req.params.id,
+        req.body.action,
+        req.body.note
+      );
+      res.json(result);
+    })
+  );
+  app.get(
+    '/v2/workspaces/campaigns/:id/history',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      const c = await services.storage.campaigns.findOne({ _id: req.params.id, orgId: p.orgId }, { projection: { history: 1, version: 1, status: 1, name: 1 } });
+      if (!c) throw new DomainError('NOT_FOUND', 'Campaign not found');
+      res.json({ id: c._id, name: c.name, version: c.version, status: c.status, history: c.history ?? [] });
+    })
+  );
+  app.post(
     '/v2/workspaces/campaigns/:id/clone',
     requireSession,
     requireCsrf,
@@ -809,9 +834,10 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(12).toArray(),
         services.storage.freshness.find({ orgId: p.orgId }).toArray()
       ]);
-      const [org, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRunToday, workReviewCount, workBlockedCount] = await Promise.all([
+      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
+      const [org, connStats, studiesCount, activeCampaigns, totalCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRunToday, workReviewCount, workBlockedCount] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
-        services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
+        computeOAuthConnectionStats(services.storage, p.orgId, intel.minPluginVersion, now),
         services.storage.studies.countDocuments({ orgId: p.orgId }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId }),
@@ -824,7 +850,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       ]);
       const onboarding = org
         ? computeOnboardingReadiness(org, {
-            connectedAgents,
+            connectedAgents: connStats.activeConnections,
             studies: studiesCount,
             activeCampaigns,
             totalCampaigns,
@@ -1101,8 +1127,12 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireSession,
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
-      const deals = await services.storage.deals.find({ orgId: p.orgId }).toArray();
-      const payments = await services.storage.payments.find({ orgId: p.orgId }).toArray();
+      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
+      const [deals, payments, connStats] = await Promise.all([
+        services.storage.deals.find({ orgId: p.orgId }).toArray(),
+        services.storage.payments.find({ orgId: p.orgId }).toArray(),
+        computeOAuthConnectionStats(services.storage, p.orgId, intel.minPluginVersion)
+      ]);
       const verified = payments.filter((x) => x.status === 'verified');
       const pending = payments.filter((x) => x.status === 'pending');
       const reversed = payments.filter((x) => x.status === 'reversed');
@@ -1130,6 +1160,14 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         collectedByCurrency: sumMoneyByCurrency(verified.map((x) => x.amount)),
         pendingByCurrency: sumMoneyByCurrency(pending.map((x) => x.amount)),
         reversedByCurrency: sumMoneyByCurrency(reversed.map((x) => x.amount)),
+        connectionStats: {
+          historicalGrants: connStats.historicalGrants,
+          activeConnections: connStats.activeConnections,
+          verifiedConnections: connStats.verifiedConnections,
+          expiredConnections: connStats.expiredConnections,
+          revokedConnections: connStats.revokedConnections,
+          uniqueConnectedMembers: connStats.uniqueConnectedMembers
+        },
         limitations: [
           'Currencies are reported separately and never summed without an explicit dated exchange rate.',
           'Only independently verified cleared payments count as collected revenue.',
@@ -1159,15 +1197,12 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireSession,
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
-      const [org, members, invitations, tokens, clients, capabilities, coverages, configProposals, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount] = await Promise.all([
+      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
+      const [org, members, invitations, connStats, clients, capabilities, coverages, configProposals, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.memberships.find({ orgId: p.orgId }).toArray(),
         services.storage.invitations.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
-        services.storage.oauthTokens
-          .find({ orgId: p.orgId, rotatedAt: { $exists: false } })
-          .sort({ createdAt: -1 })
-          .limit(50)
-          .toArray(),
+        computeOAuthConnectionStats(services.storage, p.orgId, intel.minPluginVersion),
         services.storage.oauthClients.find({}).toArray(),
         services.storage.hostCapabilities.find({ orgId: p.orgId }).toArray(),
         services.storage.coverages.find({ orgId: p.orgId }).sort({ createdAt: -1 }).toArray(),
@@ -1178,11 +1213,10 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
         services.storage.runs.countDocuments({ orgId: p.orgId })
       ]);
-      const connectedAgents = tokens.filter((t) => !t.revokedAt && t.refreshExpiresAt.getTime() > Date.now()).length;
       const pendingConfigProposals = configProposals.filter((cp) => cp.status === 'pending_owner_review').length;
       const onboarding = org
         ? computeOnboardingReadiness(org, {
-            connectedAgents,
+            connectedAgents: connStats.activeConnections,
             studies: studiesCount,
             activeCampaigns,
             totalCampaigns,
@@ -1193,27 +1227,8 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         : undefined;
       const clientMap = new Map(clients.map((c) => [c._id, c.clientName]));
       const memberMap = new Map(members.map((m) => [m._id, m]));
-      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
-      const nowMs = Date.now();
-      const grants = tokens.map((t) => {
+      const grants = connStats.activeTokens.slice(0, 50).map((t) => {
         const mem = memberMap.get(t.memberId);
-        let connectionState:
-          | 'not_configured'
-          | 'authorization_pending'
-          | 'authorized'
-          | 'connection_verified'
-          | 'reauthorization_required'
-          | 'update_required'
-          | 'connection_failed' = 'authorized';
-        if (t.revokedAt || t.refreshExpiresAt.getTime() <= nowMs) {
-          connectionState = 'reauthorization_required';
-        } else if (t.lastClientVersion && compareSemver(t.lastClientVersion, intel.minPluginVersion) < 0) {
-          connectionState = 'update_required';
-        } else if (t.lastMcpError) {
-          connectionState = 'connection_failed';
-        } else if (t.lastMcpActivityAt) {
-          connectionState = 'connection_verified';
-        }
         return {
           id: t._id,
           clientId: t.clientId,
@@ -1227,13 +1242,21 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
           revokedAt: t.revokedAt,
           lastMcpActivityAt: t.lastMcpActivityAt,
           lastClientVersion: t.lastClientVersion,
-          connectionState
+          connectionState: t.connectionState
         };
       });
       res.json({
         organization: org,
         currentUserRole: p.role,
         onboarding,
+        connectionStats: {
+          historicalGrants: connStats.historicalGrants,
+          activeConnections: connStats.activeConnections,
+          verifiedConnections: connStats.verifiedConnections,
+          expiredConnections: connStats.expiredConnections,
+          revokedConnections: connStats.revokedConnections,
+          uniqueConnectedMembers: connStats.uniqueConnectedMembers
+        },
         configProposals,
         mcpEndpoint: services.config.mcpResourceUrl,
         intelligence: {
@@ -1283,12 +1306,14 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     asyncRoute(async (req, res) => {
       const p = toMcpStylePrincipal(getWebPrincipal(req));
       const day = formatDateInZone(new Date(), p.zone);
-      const [org, proposals, versions, learnings, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount, activeRun] = await Promise.all([
+      const intel = services.config.intelligenceProvider ? services.config.intelligenceProvider() : intelligenceBundle;
+      const [org, proposals, versions, comments, learnings, connStats, studiesCount, activeCampaigns, totalCampaigns, pendingCampaignPlans, runsCount, activeRun] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.configProposals.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
         services.storage.businessContextVersions.find({ orgId: p.orgId }).sort({ version: -1 }).limit(25).toArray(),
+        services.storage.businessContextComments.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(50).toArray(),
         services.storage.commercialLearnings.find({ orgId: p.orgId }).sort({ createdAt: -1 }).limit(30).toArray(),
-        services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
+        computeOAuthConnectionStats(services.storage, p.orgId, intel.minPluginVersion),
         services.storage.studies.countDocuments({ orgId: p.orgId }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId, active: true }),
         services.storage.campaigns.countDocuments({ orgId: p.orgId }),
@@ -1300,7 +1325,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       const pendingConfigProposals = proposals.filter((x) => x.status === 'pending_owner_review').length;
       const summary = buildBusinessContextSummary(org, learnings.length, pendingConfigProposals);
       const onboarding = computeOnboardingReadiness(org, {
-        connectedAgents,
+        connectedAgents: connStats.activeConnections,
         studies: studiesCount,
         activeCampaigns,
         totalCampaigns,
@@ -1315,14 +1340,68 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         currentUserRole: p.role,
         summary,
         readiness: onboarding.readiness,
+        connectionStats: {
+          historicalGrants: connStats.historicalGrants,
+          activeConnections: connStats.activeConnections,
+          verifiedConnections: connStats.verifiedConnections,
+          expiredConnections: connStats.expiredConnections,
+          revokedConnections: connStats.revokedConnections,
+          uniqueConnectedMembers: connStats.uniqueConnectedMembers
+        },
         missing: computeBusinessContextMissing(org),
         sections: extractBusinessContextSections(org),
         fieldMeta: org.businessContext?.fieldMeta ?? {},
         draftNotes: org.businessContext?.draftNotes ?? null,
         proposals,
         versions,
+        comments,
         learnings
       });
+    })
+  );
+
+  app.post(
+    '/v2/business-context/comments',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.auth.addBusinessContextComment(getWebPrincipal(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+
+  app.get(
+    '/v2/settings/email',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      if (p.role !== 'owner') throw new DomainError('FORBIDDEN', 'Only owners can view email delivery configuration');
+      const email = services.auth.getEmailService();
+      const deliveries = await email.listDeliveries(p.orgId, 40);
+      res.json({ config: email.getConfigStatus(), deliveries });
+    })
+  );
+  app.post(
+    '/v2/settings/email/test',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const wp = getWebPrincipal(req);
+      if (wp.role !== 'owner' || !wp.activeOrgId) throw new DomainError('FORBIDDEN', 'Only owners can run email verification tests');
+      const to = String(req.body.to ?? wp.email).trim() || wp.email;
+      const result = await services.auth.getEmailService().sendTestEmail(wp.activeOrgId, to);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/settings/email/deliveries/:id/retry',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const wp = getWebPrincipal(req);
+      if (wp.role !== 'owner' || !wp.activeOrgId) throw new DomainError('FORBIDDEN', 'Only owners can retry email deliveries');
+      const result = await services.auth.getEmailService().retryDelivery(wp.activeOrgId, req.params.id);
+      res.json(result);
     })
   );
 
@@ -1367,6 +1446,15 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       res.status(201).json(doc);
     })
   );
+  app.patch(
+    '/v2/initiatives/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.updateInitiative(toWorkActor(req), req.params.id, req.body);
+      res.json(doc);
+    })
+  );
   app.post(
     '/v2/work',
     requireSession,
@@ -1374,6 +1462,15 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     asyncRoute(async (req, res) => {
       const doc = await services.work.createWorkItem(toWorkActor(req), req.body);
       res.status(201).json(doc);
+    })
+  );
+  app.patch(
+    '/v2/work/:id',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.updateWorkItem(toWorkActor(req), req.params.id, req.body);
+      res.json(doc);
     })
   );
   app.post(
@@ -1426,6 +1523,24 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireCsrf,
     asyncRoute(async (req, res) => {
       const doc = await services.work.updateMemberCapability(toWorkActor(req), req.params.memberId, req.body);
+      res.json(doc);
+    })
+  );
+  app.post(
+    '/v2/team/planned',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.createPlannedContributor(toWorkActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+  app.post(
+    '/v2/team/planned/:id/map',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.mapPlannedContributorToMember(toWorkActor(req), req.params.id, String(req.body.memberId ?? ''));
       res.json(doc);
     })
   );

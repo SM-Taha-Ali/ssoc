@@ -3,9 +3,9 @@
   "mcpUrl": "https://soc.quminai.com/mcp",
   "pluginVersion": "1.1.0",
   "distributionRepo": "SM-Taha-Ali/ssoc-plugins",
-  "intelligenceRelease": "2027.01.04",
+  "intelligenceRelease": "2027.01.05",
   "minPluginVersion": "1.0.0",
-  "builtAt": "2027-01-02T10:17:53.444Z",
+  "builtAt": "2027-01-02T13:35:22.157Z",
   "artifacts": {
     "codex": {
       "file": "ssoc-codex.zip",

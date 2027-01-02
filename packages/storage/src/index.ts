@@ -35,6 +35,7 @@ export interface ServiceOfferDoc {
 }
 
 export type EpistemicStatus =
+  | 'draft_edit'
   | 'owner_confirmed'
   | 'verified_evidence'
   | 'ai_recommended'
@@ -45,6 +46,9 @@ export interface FieldMetaEntry {
   status: EpistemicStatus;
   note?: string;
   source?: string;
+  provenance?: string;
+  authorMemberId?: string;
+  authorName?: string;
   updatedAt?: string;
 }
 
@@ -71,6 +75,7 @@ export interface BusinessContextVersionDoc {
   _id: string;
   orgId: string;
   version: number;
+  status?: 'approved' | 'draft_revision';
   summary: string;
   changedSections: string[];
   snapshot: Record<string, unknown>;
@@ -78,6 +83,34 @@ export interface BusinessContextVersionDoc {
   proposalId?: string;
   actorMemberId: string;
   createdAt: Date;
+}
+
+export interface BusinessContextCommentDoc {
+  _id: string;
+  orgId: string;
+  section?: string;
+  authorMemberId: string;
+  authorName: string;
+  text: string;
+  createdAt: Date;
+}
+
+export interface PlannedContributorDoc {
+  _id: string;
+  orgId: string;
+  name: string;
+  targetEmail?: string;
+  proposedRole: string;
+  strengths: string[];
+  responsibilities: string;
+  supervision: 'independent' | 'supervised';
+  reviewerEligible: boolean;
+  weeklyDeliveryMinutes?: number;
+  mappedMemberId?: string;
+  mappedAt?: Date;
+  createdByMemberId: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface CommercialLearningDoc {
@@ -223,10 +256,14 @@ export interface EmailDeliveryDoc {
   orgId?: string;
   kind: string;
   to: string;
+  subject?: string;
   provider: string;
   status: 'sent' | 'failed' | 'unconfigured';
   providerMessageId?: string;
   error?: string;
+  attemptCount?: number;
+  lastRetryAt?: Date;
+  retriedFromId?: string;
   at: Date;
 }
 
@@ -327,6 +364,7 @@ export interface InvitationDoc {
   revokedAt?: Date;
   acceptedAt?: Date;
   acceptedByPersonId?: string;
+  plannedContributorId?: string;
   createdByMemberId: string;
   createdAt: Date;
 }
@@ -404,6 +442,15 @@ export interface HostCapabilityDoc {
   nextAction?: string;
 }
 
+export interface CampaignVersionEntry {
+  version: number;
+  status: string;
+  summary: string;
+  changedByMemberId: string;
+  at: Date;
+  snapshot: Record<string, unknown>;
+}
+
 export interface CampaignDoc {
   _id: string;
   orgId: string;
@@ -413,6 +460,11 @@ export interface CampaignDoc {
   route: string;
   buyerRole: string;
   offer: string;
+  objective?: string;
+  targetBuyers?: string;
+  sourceStrategy?: string;
+  qualificationReasoning?: string;
+  experiments?: string;
   sourcePermissions: string[];
   active: boolean;
   status?: 'draft' | 'pending_review' | 'active' | 'paused' | 'ended' | 'archived';
@@ -428,6 +480,8 @@ export interface CampaignDoc {
   assumptions?: string;
   replacementReason?: string;
   clonedFromId?: string;
+  history?: CampaignVersionEntry[];
+  approvedAt?: Date;
   budgetMinutes: number;
   stopRule: string;
   studyId?: string;
@@ -443,6 +497,7 @@ export interface InitiativeDoc {
   title: string;
   description: string;
   ownerMemberId: string;
+  contributors?: string[];
   status: 'active' | 'paused' | 'completed' | 'archived';
   version: number;
   createdAt: Date;
@@ -495,12 +550,14 @@ export interface WorkItemDoc {
   acceptanceCriteria?: string;
   ownerMemberId?: string;
   proposedOwnerMemberId?: string;
+  plannedContributorId?: string;
   contributors: string[];
   reviewerMemberId?: string;
   requesterMemberId: string;
   source: 'web' | 'mcp' | 'system';
   priority: 'urgent' | 'high' | 'normal' | 'low';
   dueAt?: Date;
+  recurrence?: 'none' | 'daily' | 'weekly' | 'monthly';
   zone: string;
   estimatedMinutes?: number;
   actualMinutes?: number;
@@ -1054,6 +1111,8 @@ export class Storage {
   get campaignPlans(): Collection<CampaignPlanDoc> { return this.db.collection('campaign_plans'); }
   get configProposals(): Collection<ConfigProposalDoc> { return this.db.collection('config_proposals'); }
   get businessContextVersions(): Collection<BusinessContextVersionDoc> { return this.db.collection('business_context_versions'); }
+  get businessContextComments(): Collection<BusinessContextCommentDoc> { return this.db.collection('business_context_comments'); }
+  get plannedContributors(): Collection<PlannedContributorDoc> { return this.db.collection('planned_contributors'); }
   get commercialLearnings(): Collection<CommercialLearningDoc> { return this.db.collection('commercial_learnings'); }
   get initiatives(): Collection<InitiativeDoc> { return this.db.collection('initiatives'); }
   get workItems(): Collection<WorkItemDoc> { return this.db.collection('work_items'); }
@@ -1136,6 +1195,8 @@ export class Storage {
       this.freshness.createIndex({ orgId: 1, source: 1 }, { unique: true }),
       this.configProposals.createIndex({ orgId: 1, status: 1, createdAt: -1 }),
       this.businessContextVersions.createIndex({ orgId: 1, version: -1 }, { unique: true }),
+      this.businessContextComments.createIndex({ orgId: 1, createdAt: -1 }),
+      this.plannedContributors.createIndex({ orgId: 1, mappedMemberId: 1 }),
       this.commercialLearnings.createIndex({ orgId: 1, createdAt: -1 }),
       this.initiatives.createIndex({ orgId: 1, status: 1, createdAt: -1 }),
       this.workItems.createIndex({ orgId: 1, parentType: 1, parentId: 1 }),
