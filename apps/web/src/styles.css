@@ -705,7 +705,9 @@ table.data-table tr:hover td {
     height: 58px;
     flex-direction: row;
     align-items: center;
-    justify-content: space-around;
+    justify-content: flex-start;
+    overflow-x: auto;
+    gap: 2px;
     border-right: 0;
     border-top: 1px solid var(--border);
     padding: 4px 8px env(safe-area-inset-bottom);
@@ -822,8 +824,8 @@ table.data-table tr:hover td {
 
 .kanban-board {
   display: grid;
-  grid-template-columns: repeat(6, minmax(210px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(6, minmax(168px, 1fr));
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 12px;
   align-items: start;

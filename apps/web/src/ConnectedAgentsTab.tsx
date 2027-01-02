@@ -121,7 +121,7 @@ export function ConnectedAgentsTab({
       sourceHint: distributionRepo,
       steps: [
         ['Install plugin', `Open Plugins → Add → Add a marketplace → GitHub repository, paste ${distributionRepo}, and install SSOC.`],
-        ['Sign in with SSOC', 'Your workspace and all nine sales workflows connect automatically.'],
+        ['Sign in with SSOC', 'Your workspace and all 12 sales workflows connect automatically.'],
         ['Start selling', 'Open a chat and say “Start my sales day”.']
       ],
       match: hostStateFor(['chatgpt', 'codex', 'openai'])
@@ -165,7 +165,7 @@ export function ConnectedAgentsTab({
       icon: 'terminal' as const,
       codeSnippet: agyCmd,
       steps: [
-        ['Install plugin', 'Run the command above to install SSOC with all nine sales skills.'],
+        ['Install plugin', 'Run the command above to install SSOC with all 12 sales skills.'],
         ['Sign in with SSOC', 'Authorize your personal SSOC account when prompted.'],
         ['Start selling', 'Open Antigravity and say “Start my sales day”.']
       ],
