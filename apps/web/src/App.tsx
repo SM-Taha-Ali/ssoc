@@ -2,7 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, setCsrfToken } from './api';
-import { JoinPage, RecoverPage, SetupPage, VerifyPage } from './AuthPages';
+import { ChangePasswordPage, JoinPage, RecoverPage, SetupPage, VerifyPage } from './AuthPages';
 import { Shell, type MeResponse } from './Shell';
 import { TodayPage } from './TodayPage';
 import { InboxPage } from './InboxPage';
@@ -41,6 +41,17 @@ export function App() {
 
   if (isLoading) {
     return <AppShellSkeleton />;
+  }
+
+  const mustChangePassword = Boolean((me?.person as { mustChangePassword?: boolean } | undefined)?.mustChangePassword);
+  if (me && mustChangePassword) {
+    return (
+      <ChangePasswordPage
+        email={me.person.email}
+        onDone={() => void refetch()}
+        onLogout={() => void handleLogout()}
+      />
+    );
   }
 
   return (

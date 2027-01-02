@@ -210,6 +210,9 @@ export class OAuthService {
     if (!principal.activeOrgId || !principal.memberId || !principal.role) {
       throw new DomainError('FORBIDDEN', 'Select an active workspace before authorizing a host');
     }
+    if (principal.mustChangePassword) {
+      throw new DomainError('FORBIDDEN', 'Change your temporary password in SSOC before connecting an AI assistant');
+    }
     const client = await this.storage.oauthClients.findOne({ _id: input.clientId });
     if (!client) {
       throw new DomainError('INVALID_INPUT', 'Unknown OAuth client_id');
@@ -534,7 +537,7 @@ export class OAuthService {
       throw new DomainError('FORBIDDEN', 'Membership is no longer active');
     }
     const person = await this.storage.persons.findOne({ _id: tokenDoc.personId });
-    if (!person || !person.emailVerified) {
+    if (!person || (!person.emailVerified && !person.adminApproved) || person.mustChangePassword) {
       throw new DomainError('UNAUTHENTICATED', 'Account unavailable');
     }
 

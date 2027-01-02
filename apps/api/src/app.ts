@@ -449,6 +449,18 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     })
   );
   app.post(
+    '/v2/auth/change-password',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.auth.changePassword(getWebPrincipal(req), {
+        currentPassword: String(req.body.currentPassword ?? ''),
+        newPassword: String(req.body.newPassword ?? '')
+      });
+      res.json(result);
+    })
+  );
+  app.post(
     '/v2/auth/logout',
     requireSession,
     requireCsrf,
@@ -473,7 +485,14 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
       const orgMap = new Map(orgs.map((o) => [o._id, o]));
       res.json({
         csrfToken: p.csrfToken,
-        person: { id: p.personId, email: p.email, name: p.name },
+        person: {
+          id: p.personId,
+          email: p.email,
+          name: p.name,
+          emailVerified: Boolean(p.emailVerified),
+          adminApproved: Boolean(p.adminApproved),
+          mustChangePassword: Boolean(p.mustChangePassword)
+        },
         activeOrgId: p.activeOrgId,
         memberId: p.memberId,
         role: p.role,

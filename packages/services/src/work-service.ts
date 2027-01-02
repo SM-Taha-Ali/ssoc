@@ -767,7 +767,7 @@ export class WorkService {
 
   async getTeamDirectory(actor: WorkActor) {
     const now = this.now();
-    const [members, invitations, plannedContributors, workCounts, dealCounts, coverages] = await Promise.all([
+    const [members, invitations, plannedContributors, workCounts, dealCounts, coverages, persons] = await Promise.all([
       this.storage.memberships.find({ orgId: actor.orgId }).sort({ createdAt: 1 }).toArray(),
       this.storage.invitations.find({ orgId: actor.orgId }).sort({ createdAt: -1 }).toArray(),
       this.storage.plannedContributors.find({ orgId: actor.orgId }).sort({ createdAt: 1 }).toArray(),
@@ -777,20 +777,26 @@ export class WorkService {
       this.storage.deals
         .find({ orgId: actor.orgId, stage: { $nin: ['won', 'handed_over', 'lost', 'disqualified', 'suppressed'] } }, { projection: { ownerMemberId: 1 } })
         .toArray(),
-      this.storage.coverages.find({ orgId: actor.orgId }).sort({ createdAt: -1 }).toArray()
+      this.storage.coverages.find({ orgId: actor.orgId }).sort({ createdAt: -1 }).toArray(),
+      this.storage.persons.find({}, { projection: { _id: 1, emailVerified: 1, adminApproved: 1, mustChangePassword: 1 } }).toArray()
     ]);
+    const personMap = new Map(persons.map((p) => [p._id, p]));
 
     return {
       members: members.map((m) => {
         const myWork = workCounts.filter((w) => w.ownerMemberId === m._id);
         const bookedMinutes = myWork.reduce((acc, w) => acc + (w.estimatedMinutes ?? 0), 0);
         const activeDeals = dealCounts.filter((d) => d.ownerMemberId === m._id).length;
+        const per = personMap.get(m.personId);
         return {
           id: m._id,
           name: m.name,
           email: m.email,
           role: m.role,
           status: m.status,
+          emailVerified: Boolean(per?.emailVerified),
+          adminApproved: Boolean(per?.adminApproved),
+          mustChangePassword: Boolean(per?.mustChangePassword),
           zone: m.zone,
           dailyMinutes: m.dailyMinutes,
           maxActiveDeals: m.maxActiveDeals,

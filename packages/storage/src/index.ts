@@ -8,6 +8,11 @@ export interface PersonDoc {
   name: string;
   passwordHash: string;
   emailVerified: boolean;
+  adminApproved?: boolean;
+  adminApprovedAt?: Date;
+  adminApprovedByMemberId?: string;
+  mustChangePassword?: boolean;
+  passwordChangedAt?: Date;
   verifyTokenDigest?: string;
   verifyExpiresAt?: Date;
   resetTokenDigest?: string;

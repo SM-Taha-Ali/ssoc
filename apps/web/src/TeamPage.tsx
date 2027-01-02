@@ -10,6 +10,9 @@ interface TeamMemberRow {
   email: string;
   role: string;
   status: string;
+  emailVerified?: boolean;
+  adminApproved?: boolean;
+  mustChangePassword?: boolean;
   zone: string;
   dailyMinutes: number;
   maxActiveDeals: number;
@@ -200,7 +203,18 @@ export function TeamPage() {
           <tbody>
             {data.members.map((m) => (
               <tr key={m.id}>
-                <td><b>{m.name}</b><div className="row-sub">{m.email} · {m.zone}</div></td>
+                <td>
+                  <b>{m.name}</b>
+                  <div className="row-sub">{m.email} · {m.zone}</div>
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                    {m.emailVerified
+                      ? <span className="pill ok" style={{ fontSize: 10, padding: '1px 6px' }}>Email verified</span>
+                      : m.adminApproved
+                        ? <span className="pill warn" style={{ fontSize: 10, padding: '1px 6px' }}>Admin approved · mailbox unverified</span>
+                        : <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>Unverified</span>}
+                    {m.mustChangePassword && <span className="pill warn" style={{ fontSize: 10, padding: '1px 6px' }}>Temp password</span>}
+                  </div>
+                </td>
                 <td style={{ textTransform: 'capitalize' }}>{m.role}</td>
                 <td>
                   {m.capabilityProfile?.preferredRole ? <b>{m.capabilityProfile.preferredRole}</b> : <span className="row-sub">Unconfirmed</span>}

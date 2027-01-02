@@ -213,7 +213,7 @@ export class AuthService {
     if (!person || !verifyPassword(input.password, person.passwordHash)) {
       throw new DomainError('UNAUTHENTICATED', 'Invalid email or password');
     }
-    if (!person.emailVerified) {
+    if (!person.emailVerified && !person.adminApproved) {
       throw new DomainError('FORBIDDEN', 'Verify your email address before signing in', {
         remedy: 'Complete email verification via /verify'
       });
@@ -252,7 +252,14 @@ export class AuthService {
       sessionToken: rawToken,
       csrfToken,
       sessionId,
-      person: { id: person._id, email: person.email, name: person.name },
+      person: {
+        id: person._id,
+        email: person.email,
+        name: person.name,
+        emailVerified: Boolean(person.emailVerified),
+        adminApproved: Boolean(person.adminApproved),
+        mustChangePassword: Boolean(person.mustChangePassword)
+      },
       activeOrgId,
       memberships: memberships.map((m) => ({
         orgId: m.orgId,
@@ -282,7 +289,7 @@ export class AuthService {
       throw new DomainError('UNAUTHENTICATED', 'Session expired or revoked');
     }
     const person = await this.storage.persons.findOne({ _id: ses.personId });
-    if (!person || !person.emailVerified) {
+    if (!person || (!person.emailVerified && !person.adminApproved)) {
       throw new DomainError('UNAUTHENTICATED', 'Account unavailable');
     }
     let member: MembershipDoc | null = null;
@@ -299,11 +306,61 @@ export class AuthService {
       personId: person._id,
       email: person.email,
       name: person.name,
+      emailVerified: Boolean(person.emailVerified),
+      adminApproved: Boolean(person.adminApproved),
+      mustChangePassword: Boolean(person.mustChangePassword),
       activeOrgId: member ? ses.activeOrgId : undefined,
       memberId: member?._id,
       role: member?.role,
       zone: member?.zone
     };
+  }
+
+  async changePassword(
+    principal: WebSessionPrincipal,
+    input: { currentPassword: string; newPassword: string }
+  ) {
+    if (!input.newPassword || input.newPassword.length < 10) {
+      throw new DomainError('INVALID_INPUT', 'New password must be at least 10 characters');
+    }
+    if (input.currentPassword === input.newPassword) {
+      throw new DomainError('INVALID_INPUT', 'New password must differ from temporary password');
+    }
+    const person = await this.storage.persons.findOne({ _id: principal.personId });
+    if (!person || !verifyPassword(input.currentPassword, person.passwordHash)) {
+      throw new DomainError('UNAUTHENTICATED', 'Current password is incorrect');
+    }
+    const now = this.now();
+    await this.storage.persons.updateOne(
+      { _id: person._id },
+      {
+        $set: {
+          passwordHash: hashPassword(input.newPassword),
+          mustChangePassword: false,
+          passwordChangedAt: now,
+          updatedAt: now
+        }
+      }
+    );
+    // Revoke any other active sessions for this user, keep current session alive
+    await this.storage.sessions.updateMany(
+      { personId: person._id, _id: { $ne: principal.sessionId }, revokedAt: { $exists: false } },
+      { $set: { revokedAt: now } }
+    );
+    if (principal.activeOrgId && principal.memberId && principal.role) {
+      await appendEventAndOutbox(this.storage, undefined, {
+        orgId: principal.activeOrgId,
+        entityType: 'person',
+        entityId: person._id,
+        type: 'auth.password_changed',
+        actorMemberId: principal.memberId,
+        actorRole: principal.role,
+        source: 'web',
+        summary: `${person.email} changed password`,
+        at: now
+      });
+    }
+    return { changed: true, mustChangePassword: false };
   }
 
   async createWorkspace(

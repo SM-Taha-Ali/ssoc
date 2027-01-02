@@ -51,6 +51,9 @@ export interface WebSessionPrincipal {
   personId: string;
   email: string;
   name: string;
+  emailVerified?: boolean;
+  adminApproved?: boolean;
+  mustChangePassword?: boolean;
   activeOrgId?: string;
   memberId?: string;
   role?: Role;

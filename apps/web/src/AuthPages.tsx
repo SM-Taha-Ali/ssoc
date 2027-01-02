@@ -252,6 +252,64 @@ export function VerifyPage() {
   );
 }
 
+export function ChangePasswordPage({ email, onDone, onLogout }: { email: string; onDone: () => void; onLogout: () => void }) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    if (newPassword !== confirm) {
+      setErr('New passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await apiFetch('/v2/auth/change-password', {
+        method: 'POST',
+        json: { currentPassword, newPassword }
+      });
+      onDone();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Failed to change password');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={submit}>
+        <div className="brand-row"><span className="brand-mark">S</span><span>SSOC</span></div>
+        <h1>Set your new password</h1>
+        <p>First-time sign-in for <b>{email}</b> requires replacing your temporary password before continuing.</p>
+        {err && <div className="alert bad" role="alert">{err}</div>}
+        <div className="field">
+          <label htmlFor="pw-cur">Temporary password</label>
+          <input id="pw-cur" type="password" required autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="pw-new">New password (min 10 characters)</label>
+          <input id="pw-new" type="password" required minLength={10} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="pw-cf">Confirm new password</label>
+          <input id="pw-cf" type="password" required minLength={10} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </div>
+        <button className="btn btn-primary" style={{ width: '100%', marginTop: 6 }} disabled={loading}>
+          {loading ? 'Updating…' : 'Update password & continue'}
+        </button>
+        <div style={{ marginTop: 14, textAlign: 'center' }}>
+          <button type="button" className="btn" onClick={onLogout}>Sign out</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 export function RecoverPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
