@@ -161,7 +161,7 @@ export function ResearchPage() {
           <div className="row-sub">International market studies, AI campaign recommendations, and owner-approved campaigns</div>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setShowNew((v) => !v)}>
-          <Plus size={15} /> {showNew ? 'Close' : 'New campaign'}
+          {showNew ? 'Close' : <><Plus size={15} /> New campaign</>}
         </button>
       </div>
 
@@ -200,7 +200,10 @@ export function ResearchPage() {
                 <td className="tabular">{c.budgetMinutes} min</td>
                 <td>{c.stopRule}</td>
                 <td><span className={`pill ${c.active ? 'ok' : ''}`}>{c.active ? 'Active' : 'Paused'}</span></td>
-                <td><button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => void toggleCampaign(c._id, !c.active)}>{c.active ? 'Pause' : 'Resume'}</button></td>
+                <td style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => void toggleCampaign(c._id, !c.active)}>{c.active ? 'Pause' : 'Resume'}</button>
+                  <button type="button" className="btn" style={{ minHeight: 28, padding: '2px 10px' }} onClick={() => void apiFetch(`/v2/workspaces/campaigns/${c._id}/clone`, { method: 'POST' }).then(() => qc.invalidateQueries({ queryKey: ['research'] }))}>Clone</button>
+                </td>
               </tr>
             ))}
           </tbody>

@@ -581,6 +581,32 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     })
   );
   app.post(
+    '/v2/workspaces/campaigns/:id/clone',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const p = toMcpStylePrincipal(getWebPrincipal(req));
+      if (p.role !== 'owner') throw new DomainError('FORBIDDEN', 'Only owners can clone campaigns');
+      const src = await services.storage.campaigns.findOne({ _id: req.params.id, orgId: p.orgId });
+      if (!src) throw new DomainError('NOT_FOUND', 'Campaign not found');
+      const now = new Date();
+      const id = newId('cmp');
+      const clone = {
+        ...src,
+        _id: id,
+        name: `${src.name} (Copy)`,
+        active: false,
+        status: 'draft' as const,
+        clonedFromId: src._id,
+        version: 1,
+        createdAt: now,
+        updatedAt: now
+      };
+      await services.storage.campaigns.insertOne(clone);
+      res.status(201).json(clone);
+    })
+  );
+  app.post(
     '/v2/config-proposals/:id/decision',
     requireSession,
     requireCsrf,
@@ -761,7 +787,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.events.find({ orgId: p.orgId }).sort({ at: -1 }).limit(12).toArray(),
         services.storage.freshness.find({ orgId: p.orgId }).toArray()
       ]);
-      const [org, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRunToday] = await Promise.all([
+      const [org, connectedAgents, studiesCount, activeCampaigns, totalCampaigns, pendingConfigProposals, pendingCampaignPlans, runsCount, activeRunToday, workReviewCount, workBlockedCount] = await Promise.all([
         services.storage.organizations.findOne({ _id: p.orgId }),
         services.storage.oauthTokens.countDocuments({ orgId: p.orgId, revokedAt: { $exists: false } }),
         services.storage.studies.countDocuments({ orgId: p.orgId }),
@@ -770,7 +796,9 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         services.storage.configProposals.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
         services.storage.campaignPlans.countDocuments({ orgId: p.orgId, status: 'pending_owner_review' }),
         services.storage.runs.countDocuments({ orgId: p.orgId }),
-        services.storage.runs.findOne({ orgId: p.orgId, memberId: p.memberId, day })
+        services.storage.runs.findOne({ orgId: p.orgId, memberId: p.memberId, day }),
+        services.storage.workItems.countDocuments({ orgId: p.orgId, status: 'in_review' }),
+        services.storage.workItems.countDocuments({ orgId: p.orgId, status: 'waiting' })
       ]);
       const onboarding = org
         ? computeOnboardingReadiness(org, {
@@ -841,7 +869,8 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
         ],
         activity: events,
         freshness,
-        onboarding
+        onboarding,
+        workSummary: { inReview: workReviewCount, blocked: workBlockedCount }
       });
     })
   );
@@ -1282,6 +1311,117 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     asyncRoute(async (req, res) => {
       const result = await services.auth.migrateLegacyBusinessContext(getWebPrincipal(req));
       res.json(result);
+    })
+  );
+
+  // --- Team Sales Operations: Work, Team, Revenue ---
+  const toWorkActor = (req: Request) => {
+    const p = toMcpStylePrincipal(getWebPrincipal(req));
+    return { orgId: p.orgId, memberId: p.memberId, role: p.role, zone: p.zone, source: 'web' as const };
+  };
+
+  app.get(
+    '/v2/work',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const data = await services.work.listWorkBoard(toWorkActor(req), {
+        view: req.query.view === 'mine' ? 'mine' : req.query.view === 'team' ? 'team' : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        parentType: req.query.parentType ? String(req.query.parentType) : undefined,
+        parentId: req.query.parentId ? String(req.query.parentId) : undefined,
+        ownerMemberId: req.query.ownerMemberId ? String(req.query.ownerMemberId) : undefined,
+        blockedOnly: req.query.blocked === 'true',
+        reviewOnly: req.query.review === 'true'
+      });
+      res.json(data);
+    })
+  );
+  app.post(
+    '/v2/initiatives',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.createInitiative(toWorkActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+  app.post(
+    '/v2/work',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.createWorkItem(toWorkActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+  app.post(
+    '/v2/work/:id/artifacts',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.addArtifact(toWorkActor(req), req.params.id, req.body);
+      res.json(doc);
+    })
+  );
+  app.post(
+    '/v2/work/:id/transition',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.work.transitionWorkItem(toWorkActor(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/work/:id/review',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const result = await services.work.reviewWorkItem(toWorkActor(req), req.params.id, req.body);
+      res.json(result);
+    })
+  );
+  app.post(
+    '/v2/work/:id/comments',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.addComment(toWorkActor(req), req.params.id, String(req.body.text ?? ''));
+      res.json(doc);
+    })
+  );
+  app.get(
+    '/v2/team',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const data = await services.work.getTeamDirectory(toWorkActor(req));
+      res.json(data);
+    })
+  );
+  app.patch(
+    '/v2/team/:memberId/capability',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.updateMemberCapability(toWorkActor(req), req.params.memberId, req.body);
+      res.json(doc);
+    })
+  );
+  app.get(
+    '/v2/revenue',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const data = await services.work.getRevenueOverview(toWorkActor(req));
+      res.json(data);
+    })
+  );
+  app.post(
+    '/v2/revenue/attributions',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.work.recordAttribution(toWorkActor(req), req.body);
+      res.status(201).json(doc);
     })
   );
 

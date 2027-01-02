@@ -144,6 +144,19 @@ export interface LeaveWindow {
   status: 'active' | 'returned';
 }
 
+export interface CapabilityProfile {
+  preferredRole?: string;
+  strengths?: string[];
+  supervision?: 'independent' | 'supervised';
+  reviewerEligible?: boolean;
+  languages?: string[];
+  meetingHours?: string;
+  weeklyDeliveryMinutes?: number;
+  availabilityDates?: string;
+  confirmedAt?: Date;
+  notes?: string;
+}
+
 export interface MembershipDoc {
   _id: string;
   orgId: string;
@@ -161,6 +174,7 @@ export interface MembershipDoc {
   leaveWindows: LeaveWindow[];
   delegatedScope: string[];
   senderBindings: SenderBindingDoc[];
+  capabilityProfile?: CapabilityProfile;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -264,6 +278,19 @@ export interface CampaignDoc {
   offer: string;
   sourcePermissions: string[];
   active: boolean;
+  status?: 'draft' | 'pending_review' | 'active' | 'paused' | 'ended' | 'archived';
+  hypothesis?: string;
+  buyingEvent?: string;
+  contraryEvidence?: string;
+  constraints?: string;
+  ownerMemberId?: string;
+  contributors?: string[];
+  sampleMetric?: string;
+  outcomeMetric?: string;
+  reviewDate?: string;
+  assumptions?: string;
+  replacementReason?: string;
+  clonedFromId?: string;
   budgetMinutes: number;
   stopRule: string;
   studyId?: string;
@@ -271,6 +298,103 @@ export interface CampaignDoc {
   version: number;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface InitiativeDoc {
+  _id: string;
+  orgId: string;
+  title: string;
+  description: string;
+  ownerMemberId: string;
+  status: 'active' | 'paused' | 'completed' | 'archived';
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type WorkItemStatus =
+  | 'planned'
+  | 'ready'
+  | 'in_progress'
+  | 'waiting'
+  | 'in_review'
+  | 'completed'
+  | 'cancelled';
+
+export interface WorkArtifactDoc {
+  version: number;
+  label: string;
+  locator: string;
+  kind: 'link' | 'note' | 'upload';
+  uploadedByMemberId: string;
+  visibility: 'internal' | 'approved_share';
+  createdAt: Date;
+}
+
+export interface WorkReviewDoc {
+  id: string;
+  artifactVersion?: number;
+  decision: 'approved' | 'revision_requested' | 'rejected';
+  note: string;
+  reviewerMemberId: string;
+  at: Date;
+}
+
+export interface WorkCommentDoc {
+  id: string;
+  authorMemberId: string;
+  text: string;
+  at: Date;
+}
+
+export interface WorkItemDoc {
+  _id: string;
+  orgId: string;
+  parentType: 'initiative' | 'deal';
+  parentId: string;
+  title: string;
+  deliverable: string;
+  whyMatters?: string;
+  acceptanceCriteria?: string;
+  ownerMemberId?: string;
+  proposedOwnerMemberId?: string;
+  contributors: string[];
+  reviewerMemberId?: string;
+  requesterMemberId: string;
+  source: 'web' | 'mcp' | 'system';
+  priority: 'urgent' | 'high' | 'normal' | 'low';
+  dueAt?: Date;
+  zone: string;
+  estimatedMinutes?: number;
+  actualMinutes?: number;
+  dependencies: string[];
+  blockerReason?: string;
+  status: WorkItemStatus;
+  reviewRequired: boolean;
+  requiresArtifact: boolean;
+  artifacts: WorkArtifactDoc[];
+  reviews: WorkReviewDoc[];
+  comments: WorkCommentDoc[];
+  dedupeKey?: string;
+  orderIndex: number;
+  cancelReason?: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AttributionDoc {
+  _id: string;
+  orgId: string;
+  dealId: string;
+  memberId: string;
+  role: 'originator' | 'qualifier' | 'booker' | 'holder' | 'proposer' | 'closer' | 'contributor';
+  sourcedBy: 'company' | 'member';
+  optInAgreement: boolean;
+  entitlementNote?: string;
+  evidenceRef?: string;
+  createdByMemberId: string;
+  createdAt: Date;
 }
 
 export interface StudyDoc {
@@ -794,6 +918,9 @@ export class Storage {
   get configProposals(): Collection<ConfigProposalDoc> { return this.db.collection('config_proposals'); }
   get businessContextVersions(): Collection<BusinessContextVersionDoc> { return this.db.collection('business_context_versions'); }
   get commercialLearnings(): Collection<CommercialLearningDoc> { return this.db.collection('commercial_learnings'); }
+  get initiatives(): Collection<InitiativeDoc> { return this.db.collection('initiatives'); }
+  get workItems(): Collection<WorkItemDoc> { return this.db.collection('work_items'); }
+  get attributions(): Collection<AttributionDoc> { return this.db.collection('attributions'); }
   get companies(): Collection<CompanyDoc> { return this.db.collection('companies'); }
   get contacts(): Collection<ContactDoc> { return this.db.collection('contacts'); }
   get evidence(): Collection<EvidenceDoc> { return this.db.collection('evidence'); }
@@ -868,7 +995,15 @@ export class Storage {
       this.freshness.createIndex({ orgId: 1, source: 1 }, { unique: true }),
       this.configProposals.createIndex({ orgId: 1, status: 1, createdAt: -1 }),
       this.businessContextVersions.createIndex({ orgId: 1, version: -1 }, { unique: true }),
-      this.commercialLearnings.createIndex({ orgId: 1, createdAt: -1 })
+      this.commercialLearnings.createIndex({ orgId: 1, createdAt: -1 }),
+      this.initiatives.createIndex({ orgId: 1, status: 1, createdAt: -1 }),
+      this.workItems.createIndex({ orgId: 1, parentType: 1, parentId: 1 }),
+      this.workItems.createIndex({ orgId: 1, status: 1, ownerMemberId: 1 }),
+      this.workItems.createIndex(
+        { orgId: 1, dedupeKey: 1 },
+        { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string', $gt: '' } } }
+      ),
+      this.attributions.createIndex({ orgId: 1, dealId: 1, memberId: 1 })
     ]);
   }
 

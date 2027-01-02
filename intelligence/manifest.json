@@ -1,10 +1,10 @@
 {
-  "release": "2027.01.03",
-  "pluginVersion": "1.0.1",
+  "release": "2027.01.04",
+  "pluginVersion": "1.1.0",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-01T18:05:00Z",
-  "digest": "d9371eabe298fb41d44b0422d08cbc580a0c720b53fab968aea897581a9aad5b",
-  "notes": "Persistent versioned Business Context architecture, independent 7-state readiness, conversational onboarding drafts, ssoc_business_context hydration, and separate commercial learnings.",
+  "publishedAt": "2027-01-02T10:20:00Z",
+  "digest": "2116db653aff42ae0df5cdee5594bc7092d6375cb741cbd7525afd9f72472871",
+  "notes": "Expand to 12 logical skills & playbooks (adding strategy, coordination, commercial-ops), team work-item model, Kanban+List /work, /team capability profiles, /revenue attribution, and full campaign lifecycle.",
   "playbooks": [
     {
       "id": "closing",
@@ -20,6 +20,19 @@
         "1.0.0: Initial canonical commercial closing and handoff methodology extracted from ssoc-close."
       ],
       "digest": "872f1c8132b2e57070649870ad8458b157fea087591565c98225432f8f0e672c"
+    },
+    {
+      "id": "commercial-ops",
+      "skill": "ssoc-commercial-ops",
+      "title": "Commercial Operations, Attribution & Reporting",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-02T10:20:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical commercial operations playbook for ssoc-commercial-ops."
+      ],
+      "digest": "f17710c126f5afd5a4baa8feee87ef996fcc5c09e4bbd4eb2e03a1d718586e83"
     },
     {
       "id": "communication",
@@ -48,6 +61,19 @@
         "1.0.0: Initial canonical conversation and cadence methodology extracted from ssoc-conversation."
       ],
       "digest": "f05cf2e0738f63a6ebc7b1257de2bed8ad79cc587df003610af4cc1cdacc9888"
+    },
+    {
+      "id": "coordination",
+      "skill": "ssoc-coordinate",
+      "title": "Team Coordination & Work Execution",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-02T10:20:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical team coordination & work model playbook for ssoc-coordinate."
+      ],
+      "digest": "ab05ff8be61a4eda2569e854db6076baba03af8d5db15d4504b4c877270ec8c1"
     },
     {
       "id": "daily-operations",
@@ -134,6 +160,19 @@
         "1.0.0: Initial canonical semantic qualification framework extracted from ssoc-qualification."
       ],
       "digest": "931eb1d66e6b0b0ae11ef88c3e366453ac46cd8b8b3f88c1b4acdd5c4fc60094"
+    },
+    {
+      "id": "strategy",
+      "skill": "ssoc-strategy",
+      "title": "Business Strategy & Campaign Design",
+      "version": "1.0.0",
+      "minPluginVersion": "1.0.0",
+      "publishedAt": "2027-01-02T10:20:00Z",
+      "dependencies": [],
+      "changelog": [
+        "1.0.0: Initial canonical strategy & campaign design playbook for ssoc-strategy."
+      ],
+      "digest": "a7f4084ae56166449fd4876db2a48aec8694534880bdee54eaf8e2796e57fb9a"
     }
   ]
 }

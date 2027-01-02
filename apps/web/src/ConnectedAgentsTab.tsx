@@ -267,6 +267,29 @@ export function ConnectedAgentsTab({
         <summary style={{ cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, listStyle: 'none' }}>
           <ChevronDown size={16} aria-hidden="true" />
           <Download size={15} aria-hidden="true" />
+          One-time host automation prompt
+        </summary>
+        <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+          <p className="row-sub" style={{ margin: 0 }}>Paste this once into your connected AI assistant to verify identity, capabilities, and whether weekday hourly ticks are supported in your host:</p>
+          <pre style={{ margin: 0, padding: 12, background: 'var(--subtle)', border: '1px solid var(--border)', borderRadius: 6, fontSize: 12, whiteSpace: 'pre-wrap' }}>
+{`Connect my SSOC workspace. Resolve me from OAuth and show my workspace, role, timezone and permissions. Confirm my availability and responsibilities once. Check whether this host can schedule authenticated SSOC calls with the required tools. Propose a weekday schedule within my agreed hours. Use an hourly cadence by default, only offering 30 minutes where supported. Show the next run and proof of registration. Keep simulation enabled. Never contact anyone, activate campaigns, approve your own work, change access, make commitments or verify funds. On every run follow the SSOC daily procedure. Return one concise list of what is ready for my review, urgent blockers and the next action. If scheduling is unavailable, explain exactly what requires a manual start.`}
+          </pre>
+          <button
+            type="button"
+            className="btn"
+            style={{ width: 'fit-content' }}
+            onClick={() => void copy('Connect my SSOC workspace. Resolve me from OAuth and show my workspace, role, timezone and permissions. Confirm my availability and responsibilities once. Check whether this host can schedule authenticated SSOC calls with the required tools. Propose a weekday schedule within my agreed hours. Use an hourly cadence by default, only offering 30 minutes where supported. Show the next run and proof of registration. Keep simulation enabled. Never contact anyone, activate campaigns, approve your own work, change access, make commitments or verify funds. On every run follow the SSOC daily procedure. Return one concise list of what is ready for my review, urgent blockers and the next action. If scheduling is unavailable, explain exactly what requires a manual start.', 'setup-prompt')}
+          >
+            {copiedKey === 'setup-prompt' ? <Check size={14} /> : <Copy size={14} />}
+            {copiedKey === 'setup-prompt' ? 'Copied prompt' : 'Copy setup prompt'}
+          </button>
+        </div>
+      </details>
+
+      <details className="panel panel-pad">
+        <summary style={{ cursor: 'pointer', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, listStyle: 'none' }}>
+          <ChevronDown size={16} aria-hidden="true" />
+          <Download size={15} aria-hidden="true" />
           Alternative installation methods
         </summary>
         <div style={{ marginTop: 14, display: 'grid', gap: 14 }}>

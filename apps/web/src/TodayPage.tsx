@@ -27,6 +27,7 @@ interface TodayData {
   activity: Array<{ _id: string; type: string; summary: string; at: string }>;
   freshness: Array<{ source: string; status: string; lastSuccessAt?: string }>;
   onboarding?: OnboardingInfo;
+  workSummary?: { inReview: number; blocked: number };
 }
 
 export function TodayPage() {
@@ -151,6 +152,17 @@ export function TodayPage() {
             })}
           </div>
         </section>
+      )}
+
+      {data.workSummary && (data.workSummary.inReview > 0 || data.workSummary.blocked > 0) && (
+        <div className="panel panel-pad" style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <b>Team work:</b>
+            {data.workSummary.inReview > 0 && <span className="pill warn">{data.workSummary.inReview} ready for review</span>}
+            {data.workSummary.blocked > 0 && <span className="pill">{data.workSummary.blocked} blocked</span>}
+          </div>
+          <Link to="/work" className="btn" style={{ minHeight: 30, padding: '4px 10px' }}>Open Work</Link>
+        </div>
       )}
 
       {data.brief.blockers.length > 0 && (

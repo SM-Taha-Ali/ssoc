@@ -5301,6 +5301,121 @@
         "idempotentHint": true,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "ssoc_work_list",
+      "description": "Query scoped initiatives and work items for the authenticated member or authorized team view. Works with zero campaigns or zero leads.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "view": { "type": "string", "enum": ["mine", "team"] },
+          "status": { "type": "string", "enum": ["planned", "ready", "in_progress", "waiting", "in_review", "completed", "cancelled"] },
+          "parentType": { "type": "string", "enum": ["initiative", "deal"] },
+          "parentId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "blockedOnly": { "type": "boolean" },
+          "reviewOnly": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
+          "items": { "type": "array", "items": { "type": "object" } },
+          "initiatives": { "type": "array", "items": { "type": "object" } },
+          "counts": { "type": "object" }
+        },
+        "required": ["traceId", "asOf", "items", "initiatives", "counts"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_work_update",
+      "description": "Create an initiative or work item, attach a durable artifact, transition status (enforcing dependency, artifact, and human-reviewer gates), or add a comment. Cannot self-approve review-gated deliverables.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "expectedVersion": { "type": "integer", "minimum": 0 },
+          "action": { "type": "string", "enum": ["create_initiative", "create_work", "add_artifact", "transition", "comment"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "description": { "type": "string", "maxLength": 2000 },
+          "parentType": { "type": "string", "enum": ["initiative", "deal"] },
+          "parentId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "workId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "deliverable": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "whyMatters": { "type": "string", "maxLength": 1000 },
+          "acceptanceCriteria": { "type": "string", "maxLength": 1500 },
+          "ownerMemberId": { "type": "string", "maxLength": 160 },
+          "reviewerMemberId": { "type": "string", "maxLength": 160 },
+          "priority": { "type": "string", "enum": ["urgent", "high", "normal", "low"] },
+          "dueAt": { "type": "string", "maxLength": 80 },
+          "estimatedMinutes": { "type": "integer", "minimum": 0, "maximum": 20000 },
+          "dependencies": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 160 }, "maxItems": 30 },
+          "reviewRequired": { "type": "boolean" },
+          "requiresArtifact": { "type": "boolean" },
+          "dedupeKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "locator": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "kind": { "type": "string", "enum": ["link", "note", "upload"] },
+          "status": { "type": "string", "enum": ["planned", "ready", "in_progress", "waiting", "in_review", "completed", "cancelled"] },
+          "note": { "type": "string", "maxLength": 1000 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        },
+        "required": ["requestKey", "expectedVersion", "action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
+          "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "version": { "type": "integer", "minimum": 1 },
+          "status": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "unblockedIds": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["traceId", "asOf", "id", "version", "status"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "ssoc_team",
+      "description": "Inspect active workspace members, capability profiles, leave status, open work load, and active deal counts without private chats or unauthorized financial data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "traceId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "asOf": { "type": "string", "minLength": 1, "maxLength": 80, "format": "date-time" },
+          "members": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["traceId", "asOf", "members"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   ]
 }

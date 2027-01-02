@@ -50,6 +50,7 @@ import {
   getBusinessContextStatus,
   isBusinessContextApproved
 } from './onboarding.js';
+import { WorkService } from './work-service.js';
 import type { Principal, ServiceConfig, ToolCallEnvelope } from './types.js';
 
 const PAGE_SIZE = 25;
@@ -412,6 +413,83 @@ export class ToolService {
         return this.handleBusinessContext(args, org, member, traceId, now);
       case 'ssoc_learning':
         return this.handleLearning(args, principal, org, member, traceId, now);
+      case 'ssoc_work_list': {
+        const ws = new WorkService(this.storage, this.config.clock);
+        const board = await ws.listWorkBoard(
+          { orgId: org._id, memberId: member._id, role: member.role, zone: member.zone, source: 'mcp' },
+          {
+            view: args.view as 'mine' | 'team' | undefined,
+            status: args.status as string | undefined,
+            parentType: args.parentType as string | undefined,
+            parentId: args.parentId as string | undefined,
+            blockedOnly: args.blockedOnly as boolean | undefined,
+            reviewOnly: args.reviewOnly as boolean | undefined
+          }
+        );
+        return { traceId, asOf: iso(now), items: board.items, initiatives: board.initiatives, counts: board.counts };
+      }
+      case 'ssoc_work_update': {
+        const ws = new WorkService(this.storage, this.config.clock);
+        const actor = { orgId: org._id, memberId: member._id, role: member.role, zone: member.zone, source: 'mcp' as const };
+        const action = args.action as string;
+        if (action === 'create_initiative') {
+          const doc = await ws.createInitiative(actor, {
+            title: String(args.title ?? ''),
+            description: args.description as string | undefined,
+            ownerMemberId: args.ownerMemberId as string | undefined
+          });
+          return { traceId, asOf: iso(now), id: doc._id, version: doc.version, status: doc.status };
+        }
+        if (action === 'create_work') {
+          const doc = await ws.createWorkItem(actor, {
+            parentType: (args.parentType as 'initiative' | 'deal') ?? 'initiative',
+            parentId: String(args.parentId ?? ''),
+            title: String(args.title ?? ''),
+            deliverable: String(args.deliverable ?? ''),
+            whyMatters: args.whyMatters as string | undefined,
+            acceptanceCriteria: args.acceptanceCriteria as string | undefined,
+            ownerMemberId: args.ownerMemberId as string | undefined,
+            reviewerMemberId: args.reviewerMemberId as string | undefined,
+            priority: args.priority as 'urgent' | 'high' | 'normal' | 'low' | undefined,
+            dueAt: args.dueAt as string | undefined,
+            estimatedMinutes: args.estimatedMinutes as number | undefined,
+            dependencies: args.dependencies as string[] | undefined,
+            reviewRequired: args.reviewRequired as boolean | undefined,
+            requiresArtifact: args.requiresArtifact as boolean | undefined,
+            dedupeKey: args.dedupeKey as string | undefined
+          });
+          return { traceId, asOf: iso(now), id: doc._id, version: doc.version, status: doc.status };
+        }
+        const workId = String(args.workId ?? '');
+        if (action === 'add_artifact') {
+          const doc = await ws.addArtifact(actor, workId, {
+            expectedVersion: args.expectedVersion as number,
+            label: String(args.label ?? ''),
+            locator: String(args.locator ?? ''),
+            kind: (args.kind as 'link' | 'note' | 'upload' | undefined) ?? 'link',
+            visibility: 'internal'
+          });
+          return { traceId, asOf: iso(now), id: doc._id, version: doc.version, status: doc.status };
+        }
+        if (action === 'transition') {
+          const res = await ws.transitionWorkItem(actor, workId, {
+            expectedVersion: args.expectedVersion as number,
+            status: args.status as 'planned' | 'ready' | 'in_progress' | 'waiting' | 'in_review' | 'completed' | 'cancelled',
+            note: args.note as string | undefined
+          });
+          return { traceId, asOf: iso(now), id: res.item._id, version: res.item.version, status: res.item.status, unblockedIds: res.unblockedIds };
+        }
+        if (action === 'comment') {
+          const doc = await ws.addComment(actor, workId, String(args.text ?? ''));
+          return { traceId, asOf: iso(now), id: doc._id, version: doc.version, status: doc.status };
+        }
+        throw new DomainError('INVALID_INPUT', `Unsupported work action: ${action}`);
+      }
+      case 'ssoc_team': {
+        const ws = new WorkService(this.storage, this.config.clock);
+        const dir = await ws.getTeamDirectory({ orgId: org._id, memberId: member._id, role: member.role, zone: member.zone, source: 'mcp' });
+        return { traceId, asOf: iso(now), members: dir.members };
+      }
       default:
         throw new DomainError('NOT_FOUND', `Unhandled tool: ${toolName}`);
     }

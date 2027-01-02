@@ -1,6 +1,6 @@
 {
   "name": "ssoc",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "SSOC multi-tenant sales operating system with dynamic playbooks, semantic qualification, approval-first outreach and OAuth 2.1 MCP.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json"

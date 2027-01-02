@@ -1,7 +1,7 @@
 {
-  "release": "2027.01.03",
-  "pluginVersion": "1.0.1",
+  "release": "2027.01.04",
+  "pluginVersion": "1.1.0",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-01T18:05:00Z",
-  "notes": "Persistent versioned Business Context architecture, independent 7-state readiness, conversational onboarding drafts, ssoc_business_context hydration, and separate commercial learnings."
+  "publishedAt": "2027-01-02T10:20:00Z",
+  "notes": "Expand to 12 logical skills & playbooks (adding strategy, coordination, commercial-ops), team work-item model, Kanban+List /work, /team capability profiles, /revenue attribution, and full campaign lifecycle."
 }

@@ -40,8 +40,8 @@ test('Dynamic intelligence (Tests A, B, C, D, F, G, H): context release, live pl
     // TEST A: Initial context exposes release, localDate, operatingMode, compatibility, playbooks
     const ctx = await h.mcpTool(tHost.tokens.access_token, 'ssoc_context', {});
     assert.equal(ctx.isError, false);
-    assert.equal(ctx.data.intelligence.release, '2027.01.03');
-    assert.equal(ctx.data.intelligence.playbooks.length, 9);
+    assert.equal(ctx.data.intelligence.release, '2027.01.04');
+    assert.equal(ctx.data.intelligence.playbooks.length, 12);
     assert.equal(ctx.data.operatingMode, 'simulation');
     assert.ok(ctx.data.localDate);
     assert.equal(ctx.data.hostClient, tHost.clientId);

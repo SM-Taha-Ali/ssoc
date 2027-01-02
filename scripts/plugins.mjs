@@ -168,8 +168,8 @@ function zipDir(srcDir, outZip, rootFolder) {
 }
 
 function buildAll() {
-  if (SKILL_NAMES.length !== 9) {
-    throw new Error(`Expected 9 skills, found ${SKILL_NAMES.length}`);
+  if (SKILL_NAMES.length !== 12) {
+    throw new Error(`Expected 12 skills, found ${SKILL_NAMES.length}`);
   }
 
   // 1. Rebuild individual skill ZIPs in skills/ (keeps existing checks byte-identical)
@@ -333,7 +333,7 @@ function buildAll() {
     `# SSOC Plugins (\`${DIST_REPO_SLUG}\`)\n\nOfficial distributable plugin marketplace for **SSOC** (Sales Operations Center).\nContains **only** manifests, thin operating skills, branding, and MCP endpoint configuration — **no** application source code, secrets, or tokens.\n\n- **Plugin version**: \`${pluginVersion}\`\n- **MCP endpoint**: \`${mcpUrl}\`\n- **Intelligence release**: \`${releaseMeta.release}\` (updated dynamically via \`ssoc_playbook\`; no reinstall required for routine playbook changes)\n\n## Install\n\n### ChatGPT / Codex Desktop\n1. Open **Plugins → Add → Add a marketplace → GitHub repository**\n2. Enter: \`${DIST_REPO_SLUG}\`\n3. Install **ssoc**, sign in via OAuth 2.1, then say **"Start my sales day"**.\n\n### Claude Code\n\`\`\`bash\nclaude plugin marketplace add ${DIST_REPO_SLUG}\nclaude plugin install ssoc@ssoc-plugins\n\`\`\`\n\n### Claude Desktop\nAdd marketplace \`${DIST_REPO_SLUG}\` (or install \`archives/ssoc-claude.zip\`) and complete OAuth sign-in.\n\n### Google Antigravity\n\`\`\`bash\nagy plugin install https://github.com/${DIST_REPO_SLUG}\n\`\`\`\nOr copy \`plugins/ssoc-antigravity/\` to \`~/.gemini/config/plugins/ssoc/\`.\n`
   );
 
-  console.log(`Built plugin artifacts & standalone repo (${DIST_REPO_SLUG}) for env=${envName} (${mcpUrl}), plugin v${pluginVersion}, 9 skills.`);
+  console.log(`Built plugin artifacts & standalone repo (${DIST_REPO_SLUG}) for env=${envName} (${mcpUrl}), plugin v${pluginVersion}, ${SKILL_NAMES.length} skills.`);
 }
 
 const SECRET_RE = /(sk-[A-Za-z0-9_-]{20,}|mongodb(\+srv)?:\/\/[^/\s]+:[^/\s]+@|JWT_SECRET\s*=|API_KEY\s*=|refresh_token|access_token)/i;
@@ -501,7 +501,7 @@ function validateAll() {
     }
   }
 
-  console.log(`Deep-validated 4 ZIP archives (all 9 skills + manifests + bundled ${pubManifest.env} MCP URL ${pubManifest.mcpUrl}) and zero secrets.`);
+  console.log(`Deep-validated 4 ZIP archives (all ${SKILL_NAMES.length} skills + manifests + bundled ${pubManifest.env} MCP URL ${pubManifest.mcpUrl}) and zero secrets.`);
 }
 
 const mode = process.argv[2] ?? 'build';

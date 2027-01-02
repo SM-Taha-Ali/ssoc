@@ -416,6 +416,26 @@
         "playbookVersion": "daily-operations@1.2.0",
         "recommendUpdate": true
       }
+    },
+    {
+      "name": "ssoc_work_list",
+      "arguments": {
+        "view": "mine"
+      }
+    },
+    {
+      "name": "ssoc_work_update",
+      "arguments": {
+        "requestKey": "ex_wrk_01",
+        "expectedVersion": 0,
+        "action": "create_initiative",
+        "title": "Q1 Launch Prep",
+        "description": "Internal launch checklist with zero external sends."
+      }
+    },
+    {
+      "name": "ssoc_team",
+      "arguments": {}
     }
   ]
 }

@@ -10,6 +10,9 @@ import { PipelinePage } from './PipelinePage';
 import { DealPage } from './DealPage';
 import { ActivityPage, CalendarPage, CompanyPage, ReportsPage, ResearchPage, SettingsPage } from './OtherPages';
 import { BusinessContextPage } from './BusinessContextPage';
+import { WorkPage } from './WorkPage';
+import { TeamPage } from './TeamPage';
+import { RevenuePage } from './RevenuePage';
 import { AppShellSkeleton } from './Skeletons';
 
 export function App() {
@@ -59,6 +62,9 @@ export function App() {
           <Route path="/deals/:id" element={<DealPage />} />
           <Route path="/companies/:id" element={<CompanyPage />} />
           <Route path="/research" element={<ResearchPage />} />
+          <Route path="/work" element={<WorkPage />} />
+          <Route path="/team" element={<TeamPage />} />
+          <Route path="/revenue" element={<RevenuePage />} />
           <Route path="/context" element={<BusinessContextPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/reports" element={<ReportsPage />} />

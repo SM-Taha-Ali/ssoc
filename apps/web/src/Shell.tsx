@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Sun, Mail, Columns3, Search, Calendar, BarChart3, Settings, Bell, Bookmark, ChevronDown, LogOut, ArrowLeft, Briefcase
+  Sun, Mail, Columns3, Search, Calendar, BarChart3, Settings, Bell, Bookmark, ChevronDown, LogOut, ArrowLeft, Briefcase, CheckSquare, Users, Wallet
 } from 'lucide-react';
 import { apiFetch, initials } from './api';
 
@@ -68,7 +68,13 @@ export function Shell({ me, onSwitchWorkspace, onLogout }: {
         ? 'Company'
         : rootSegment === 'context'
           ? 'Business Context'
-          : rootSegment.charAt(0).toUpperCase() + rootSegment.slice(1);
+          : rootSegment === 'work'
+            ? 'Work'
+            : rootSegment === 'team'
+              ? 'Team'
+              : rootSegment === 'revenue'
+                ? 'Revenue'
+                : rootSegment.charAt(0).toUpperCase() + rootSegment.slice(1);
   const isSubPage = rootSegment === 'activity' || rootSegment === 'deals' || rootSegment === 'companies' || parts[1] === 'reviews';
   const parentRoute =
     rootSegment === 'deals' || rootSegment === 'companies'
@@ -146,17 +152,26 @@ export function Shell({ me, onSwitchWorkspace, onLogout }: {
         <NavLink to="/pipeline" aria-label="Pipeline" title="Pipeline" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><Columns3 size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Pipeline</span></span>
         </NavLink>
+        <NavLink to="/work" aria-label="Work" title="Work" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          <span className="nav-left"><CheckSquare size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Work</span></span>
+        </NavLink>
         <NavLink to="/research" aria-label="Research" title="Research" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><Search size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Research</span></span>
-        </NavLink>
-        <NavLink to="/context" aria-label="Business Context" title="Business Context" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
-          <span className="nav-left"><Briefcase size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Context</span></span>
         </NavLink>
         <NavLink to="/calendar" aria-label="Calendar" title="Calendar" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><Calendar size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Calendar</span></span>
         </NavLink>
+        <NavLink to="/team" aria-label="Team" title="Team" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          <span className="nav-left"><Users size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Team</span></span>
+        </NavLink>
+        <NavLink to="/revenue" aria-label="Revenue" title="Revenue" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          <span className="nav-left"><Wallet size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Revenue</span></span>
+        </NavLink>
         <NavLink to="/reports" aria-label="Reports" title="Reports" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
           <span className="nav-left"><BarChart3 size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Reports</span></span>
+        </NavLink>
+        <NavLink to="/context" aria-label="Business Context" title="Business Context" className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+          <span className="nav-left"><Briefcase size={17} strokeWidth={1.65} aria-hidden="true" /><span className="rail-label">Context</span></span>
         </NavLink>
 
         <div className="rail-section">Favorites</div>

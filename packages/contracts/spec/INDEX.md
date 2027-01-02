@@ -217,3 +217,24 @@ Record an observed commercial learning separately from approved business context
 Input  `observation impact campaignId?:id dealId?:id evidenceRef?:str playbookVersion?:str recommendUpdate?:bool`
 
 Result  `id:id`
+
+### ssoc_work_list · read
+Query scoped initiatives and work items (board/list parity) for the authenticated member or authorized team view.
+
+Input  `view?:mine|team status?:str parentType?:initiative|deal parentId?:id blockedOnly?:bool reviewOnly?:bool`
+
+Result  `items:*object initiatives:*object counts:object`
+
+### ssoc_work_update · work
+Create an initiative or work item, attach a durable deliverable artifact, transition status (respecting dependency, artifact, and human-reviewer gates), or add a comment.
+
+Input  `action:create_initiative|create_work|add_artifact|transition|comment title? deliverable? parentType? parentId? workId? status? label? locator? text? dedupeKey?`
+
+Result  `id:id version:int status:str`
+
+### ssoc_team · read
+Inspect active workspace members, capability profiles, leave status, open work load, and active deal counts without private chats or unauthorized financial data.
+
+Input  ` `
+
+Result  `members:*object`

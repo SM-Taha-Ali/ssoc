@@ -14,19 +14,19 @@ import {
   validateToolInput
 } from '../../packages/contracts/dist/index.js';
 
-test('all 31 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
-  assert.equal(toolsDocument.tools.length, 31);
-  assert.equal(TOOL_NAMES.length, 31);
+test('all 34 MCP tool schemas are valid Draft 2020-12 and mapped to INDEX.md scopes', () => {
+  assert.equal(toolsDocument.tools.length, 34);
+  assert.equal(TOOL_NAMES.length, 34);
   checkAllSchemasValid();
   for (const name of TOOL_NAMES) {
     assert.ok(ALL_SCOPES.includes(TOOL_SCOPE_MAP[name]), `Missing valid scope for ${name}`);
   }
 });
 
-test('all 31 synthetic example fixtures validate and reject injected extra fields', () => {
-  assert.equal(examplesDocument.calls.length, 31);
+test('all 34 synthetic example fixtures validate and reject injected extra fields', () => {
+  assert.equal(examplesDocument.calls.length, 34);
   const exampleNames = new Set(examplesDocument.calls.map((c) => c.name));
-  assert.equal(exampleNames.size, 31);
+  assert.equal(exampleNames.size, 34);
 
   for (const call of examplesDocument.calls) {
     const ok = validateToolInput(call.name, call.arguments);
@@ -61,14 +61,14 @@ test('per-scope tool filtering partitions tools accurately', () => {
   assert.deepEqual(financeTools, ['ssoc_payment_report']);
 });
 
-test('all 9 portable skills have valid frontmatter, known tool names, and byte-identical ZIPs', () => {
+test('all 12 portable skills have valid frontmatter, known tool names, and byte-identical ZIPs', () => {
   const skillsDir = path.resolve('skills');
   const entries = fs
     .readdirSync(skillsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
-  assert.equal(entries.length, 9);
+  assert.equal(entries.length, 12);
 
   const toolSet = new Set(TOOL_NAMES);
   for (const name of entries) {
