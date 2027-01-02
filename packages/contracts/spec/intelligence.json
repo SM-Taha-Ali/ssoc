@@ -1,10 +1,10 @@
 {
-  "release": "2027.01.04",
+  "release": "2027.01.05",
   "pluginVersion": "1.1.0",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-02T10:20:00Z",
-  "digest": "2116db653aff42ae0df5cdee5594bc7092d6375cb741cbd7525afd9f72472871",
-  "notes": "Expand to 12 logical skills & playbooks (adding strategy, coordination, commercial-ops), team work-item model, Kanban+List /work, /team capability profiles, /revenue attribution, and full campaign lifecycle.",
+  "publishedAt": "2027-01-02T13:15:00Z",
+  "digest": "380ea1cb29b05b520cd74bc5b5b019147c853e4b40710a3edde3382ab78f5cd2",
+  "notes": "Commercial ops completion: transactional email service, legal identity metadata, invoicing & branded PDFs, payment provider adapters, expenses, configurable effective-dated tax rates, and security hardening.",
   "playbooks": [
     {
       "id": "closing",
@@ -26,15 +26,16 @@
       "id": "commercial-ops",
       "skill": "ssoc-commercial-ops",
       "title": "Commercial Operations, Attribution & Reporting",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minPluginVersion": "1.0.0",
-      "publishedAt": "2027-01-02T10:20:00Z",
+      "publishedAt": "2027-01-02T13:15:00Z",
       "dependencies": [],
       "changelog": [
+        "1.1.0: Cover invoice approval/issuance, milestone billing, Payoneer/bank/Upwork adapters, gross/fee/withholding/net separation, effective-dated tax rates, and legal-entity suffix guard.",
         "1.0.0: Initial canonical commercial operations playbook for ssoc-commercial-ops."
       ],
-      "digest": "f17710c126f5afd5a4baa8feee87ef996fcc5c09e4bbd4eb2e03a1d718586e83",
-      "content": "# Commercial Operations, Attribution & Reporting\n\n## Purpose\nSupport receivables tracking, payment evidence checks, contributor attribution summaries, cohort reporting, reconciliation, and retention — without ever verifying funds autonomously, executing payouts, or exposing another member's private entitlements.\n\n## Entry Condition & Data Prerequisites\n- Call `ssoc_context` and `ssoc_metrics` (scoped to `mine` or `team` per role).\n\n## Operating Procedure\n1. **Payments & Won condition**: Keep currencies separate in minor units; never sum mixed currencies without an explicit exchange basis. A promise, screenshot alone, or model claim never marks a deal paid — authorized humans verify payments in SSOC. Handle partial payments, overpayments, and reversals honestly.\n2. **Attribution & privacy**: Separate company-sourced from member-sourced opportunities. Attendance alone does not allocate compensation. Never assume a fixed percentage or promise a payout. Respect opt-in per-deal agreements.\n3. **Reporting integrity**: Distinguish activity, reviewed outcomes, contributions, recorded collections, and unresolved work. Never rank effort by raw message counts. Compare cohorts only at equal maturity age.\n4. **Handoff & retention**: After accepted scope and verified first payment, prepare one idempotent ClickUp/Slack handoff (or manual checklist if no integration is authorized). Never claim remote creation without provider receipt.\n\n## Examples & Counterexamples\n- **Good**: Reporting `$3,000 USD` pending vs `$1,500 USD` verified separately alongside `GBP 0` verified, flagging missing acceptance evidence.\n- **No-go**: Marking a deal `won` on a verbal promise or screenshot without human payment verification.\n\n## Exit State & Recovery\n- Clear reconciliation summary with record IDs, currency isolation, and explicit unknowns. On missing finance scope, report what is unavailable without fabricating totals."
+      "digest": "3d9a2515737f2fefdbca13209f56d9f130d8224fd17d7702c3b2b3384cbfc04e",
+      "content": "# Commercial Operations, Attribution & Reporting\n\n## Purpose\nSupport invoicing, milestone billing, payment evidence checks, reconciliation, expense tracking, contributor attribution summaries, cohort reporting, and retention — without ever verifying funds autonomously, executing payouts, displaying unverified legal suffixes, or exposing another member's private entitlements.\n\n## Entry Condition & Data Prerequisites\n- Call `ssoc_context` and `ssoc_metrics` (scoped to `mine` or `team` per role).\n\n## Operating Procedure\n1. **Invoicing & legal identity**: Never display `LLC`, `Inc.`, or `Private Limited` as a verified legal entity unless `legalIdentity.legalStatus` is `verified` or `operational`. Invoices require human approval and issuance in SSOC (`draft -> approved -> issued`). Never fabricate registration numbers, addresses, tax IDs, bank accounts, or checkout pages.\n2. **Payment providers & reconciliation**: Treat Payoneer Business (`payoneer_manual`), Corporate Bank/SWIFT (`bank_swift`), and Upwork Agency (`upwork_manual`) as evidence-based manual adapters unless an authorized API integration is explicitly configured. Separate **gross revenue**, **processing fees**, **currency conversion notes**, **tax withholding**, and **net receipts** in integer minor units per currency.\n3. **Configurable tax rates**: Tax rates must be effective-dated, reviewed, and configured per organization — never hardcode `0.25%` or any universal rate. Keep statutory tax filing outside SSOC.\n4. **Payments & Won condition**: Never sum mixed currencies without an explicit exchange basis. A promise, screenshot alone, or model claim never marks a deal paid — authorized humans verify payments in SSOC. Handle partial payments, overpayments, disputes, and refunds honestly.\n5. **Attribution & privacy**: Separate company-sourced from member-sourced opportunities. Attendance alone does not allocate compensation. Never assume a fixed percentage or promise a payout. Respect opt-in per-deal agreements.\n6. **Reporting integrity & handoff**: Distinguish activity, reviewed outcomes, contributions, recorded collections, expenses, and unresolved work. Never rank effort by raw message counts. After accepted scope and verified first payment, prepare one idempotent ClickUp/Slack handoff (or manual checklist if no integration is authorized).\n\n## Examples & Counterexamples\n- **Good**: Reporting `$3,000 USD` pending vs `$1,500 USD` verified separately alongside `GBP 0` verified, flagging missing acceptance evidence.\n- **No-go**: Marking a deal `won` on a verbal promise or screenshot without human payment verification.\n\n## Exit State & Recovery\n- Clear reconciliation summary with record IDs, currency isolation, and explicit unknowns. On missing finance scope, report what is unavailable without fabricating totals."
     },
     {
       "id": "communication",

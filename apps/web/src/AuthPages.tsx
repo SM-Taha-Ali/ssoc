@@ -19,35 +19,13 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
     }
   })();
   const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
-  const [email, setEmail] = useState(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('ssoc_pending_verify') ?? 'null') as { email?: string } | null;
-      return saved?.email ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [verifyInfo, setVerifyInfoState] = useState<{ token: string; email: string } | null>(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('ssoc_pending_verify') ?? 'null') as { token?: string; email?: string } | null;
-      return saved?.token && saved?.email ? { token: saved.token, email: saved.email } : null;
-    } catch {
-      return null;
-    }
-  });
-  const setVerifyInfo = (info: { token: string; email: string } | null) => {
-    setVerifyInfoState(info);
-    try {
-      if (info) sessionStorage.setItem('ssoc_pending_verify', JSON.stringify(info));
-      else sessionStorage.removeItem('ssoc_pending_verify');
-    } catch {
-      // ignore storage errors
-    }
-  };
+  // Never store verification tokens in sessionStorage
+  const [verifyInfo, setVerifyInfo] = useState<{ token: string; email: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const nav = useNavigate();
 
@@ -80,11 +58,20 @@ export function JoinPage({ onAuthed }: { onAuthed: () => void }) {
     setLoading(true);
     try {
       if (mode === 'register') {
-        const reg = await apiFetch<{ verifyToken: string; email: string }>('/v2/auth/register', {
+        const reg = await apiFetch<{ verifyToken?: string; email: string; deliveryStatus?: string }>('/v2/auth/register', {
           method: 'POST',
           json: { email, name, password }
         });
-        setVerifyInfo({ token: reg.verifyToken, email: reg.email });
+        if (reg.verifyToken) {
+          setVerifyInfo({ token: reg.verifyToken, email: reg.email });
+        } else {
+          setNotice(
+            reg.deliveryStatus === 'sent'
+              ? `Verification link sent to ${reg.email}. Open your inbox to activate your account.`
+              : `Account created for ${reg.email}. Transactional email is not configured yet — ask your administrator to set RESEND_API_KEY.`
+          );
+          setMode('login');
+        }
         setLoading(false);
         return;
       }

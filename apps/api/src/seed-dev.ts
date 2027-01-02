@@ -32,7 +32,7 @@ async function seed() {
     name: 'Taha Ali',
     password: 'DevPassword123!'
   });
-  await services.auth.verifyEmail(tahaReg.verifyToken);
+  await services.auth.verifyEmail(tahaReg.verifyToken!);
   const tahaLogin = await services.auth.login({ email: 'taha@quminai.example', password: 'DevPassword123!' });
   const tahaSes = await services.auth.authenticateSession(tahaLogin.sessionToken);
   const ws = await services.auth.createWorkspace(tahaSes, {
@@ -62,7 +62,7 @@ async function seed() {
     name: 'Hassan Raza',
     password: 'DevPassword123!'
   });
-  await services.auth.verifyEmail(hassanReg.verifyToken);
+  await services.auth.verifyEmail(hassanReg.verifyToken!);
   const hassanLogin = await services.auth.login({ email: 'hassan@quminai.example', password: 'DevPassword123!' });
   const hassanSes = await services.auth.authenticateSession(hassanLogin.sessionToken);
   await services.auth.acceptInvitation(hassanSes, inv.inviteToken, 'Asia/Karachi');

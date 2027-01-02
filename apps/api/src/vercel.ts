@@ -48,15 +48,17 @@ async function getRuntime(req?: IncomingMessage): Promise<CachedRuntime> {
       });
       const app = createApp(services);
 
-      // Scheduled maintenance endpoint protected by CRON_SECRET
+      // Scheduled maintenance endpoint — fail closed when CRON_SECRET is missing in production
       app.get('/api/cron/maintenance', async (cronReq, cronRes) => {
         const expected = process.env.CRON_SECRET;
-        if (expected) {
-          const auth = cronReq.headers.authorization ?? '';
-          if (auth !== `Bearer ${expected}`) {
-            cronRes.status(401).json({ error: 'Unauthorized cron invocation' });
-            return;
-          }
+        if (!expected) {
+          cronRes.status(503).json({ error: 'CRON_SECRET not configured' });
+          return;
+        }
+        const auth = cronReq.headers.authorization ?? '';
+        if (auth !== `Bearer ${expected}`) {
+          cronRes.status(401).json({ error: 'Unauthorized cron invocation' });
+          return;
         }
         try {
           const summary = await runMaintenanceCycle(storage);

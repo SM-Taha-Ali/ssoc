@@ -1,10 +1,10 @@
 {
-  "release": "2027.01.04",
+  "release": "2027.01.05",
   "pluginVersion": "1.1.0",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-02T10:20:00Z",
-  "digest": "2116db653aff42ae0df5cdee5594bc7092d6375cb741cbd7525afd9f72472871",
-  "notes": "Expand to 12 logical skills & playbooks (adding strategy, coordination, commercial-ops), team work-item model, Kanban+List /work, /team capability profiles, /revenue attribution, and full campaign lifecycle.",
+  "publishedAt": "2027-01-02T13:15:00Z",
+  "digest": "380ea1cb29b05b520cd74bc5b5b019147c853e4b40710a3edde3382ab78f5cd2",
+  "notes": "Commercial ops completion: transactional email service, legal identity metadata, invoicing & branded PDFs, payment provider adapters, expenses, configurable effective-dated tax rates, and security hardening.",
   "playbooks": [
     {
       "id": "closing",
@@ -25,14 +25,15 @@
       "id": "commercial-ops",
       "skill": "ssoc-commercial-ops",
       "title": "Commercial Operations, Attribution & Reporting",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minPluginVersion": "1.0.0",
-      "publishedAt": "2027-01-02T10:20:00Z",
+      "publishedAt": "2027-01-02T13:15:00Z",
       "dependencies": [],
       "changelog": [
+        "1.1.0: Cover invoice approval/issuance, milestone billing, Payoneer/bank/Upwork adapters, gross/fee/withholding/net separation, effective-dated tax rates, and legal-entity suffix guard.",
         "1.0.0: Initial canonical commercial operations playbook for ssoc-commercial-ops."
       ],
-      "digest": "f17710c126f5afd5a4baa8feee87ef996fcc5c09e4bbd4eb2e03a1d718586e83"
+      "digest": "3d9a2515737f2fefdbca13209f56d9f130d8224fd17d7702c3b2b3384cbfc04e"
     },
     {
       "id": "communication",

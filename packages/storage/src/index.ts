@@ -94,6 +94,142 @@ export interface CommercialLearningDoc {
   createdAt: Date;
 }
 
+export type LegalFinancialStatus = 'planned' | 'pending' | 'configured' | 'verified' | 'operational';
+
+export interface PaymentProviderConfigDoc {
+  id: 'payoneer_manual' | 'bank_swift' | 'upwork_manual' | 'stripe' | 'safepay';
+  label: string;
+  status: LegalFinancialStatus;
+  accountRef?: string;
+  instructions?: string;
+  defaultCheckoutUrl?: string;
+}
+
+export interface LegalIdentityDoc {
+  commercialBrand: string;
+  registeredLegalName?: string;
+  incorporationJurisdiction?: string;
+  companyRegNumber?: string;
+  ntn?: string;
+  taxRegistrations?: string[];
+  registeredAddress?: string;
+  operatingAddress?: string;
+  website?: string;
+  authorizedRepresentatives?: string[];
+  defaultCurrency: string;
+  supportedCurrencies: string[];
+  paymentProviders: PaymentProviderConfigDoc[];
+  legalStatus: LegalFinancialStatus;
+  financialStatus: LegalFinancialStatus;
+  verifiedAt?: Date;
+  verifiedByMemberId?: string;
+}
+
+export interface TaxRateDoc {
+  _id: string;
+  orgId: string;
+  name: string;
+  basisPoints: number; // e.g. 25 = 0.25%, 1000 = 10% (NEVER hardcoded!)
+  jurisdiction: string;
+  effectiveFrom: string; // YYYY-MM-DD
+  effectiveTo?: string;
+  reviewedByMemberId?: string;
+  active: boolean;
+  createdAt: Date;
+}
+
+export interface InvoiceLineItem {
+  description: string;
+  quantity: number;
+  unitAmountMinor: number;
+  totalMinor: number;
+}
+
+export interface InvoicePaymentRecord {
+  id: string;
+  provider: 'payoneer_manual' | 'bank_swift' | 'upwork_manual' | 'stripe' | 'safepay';
+  reference: string;
+  grossMinor: number;
+  processingFeeMinor: number;
+  withholdingMinor: number;
+  netReceivedMinor: number;
+  fxNote?: string;
+  kind: 'payment' | 'refund';
+  evidenceRef?: string;
+  verifiedByMemberId: string;
+  at: Date;
+}
+
+export interface InvoiceDoc {
+  _id: string;
+  orgId: string;
+  invoiceNumber: string;
+  dealId?: string;
+  customerName: string;
+  customerBillingAddress?: string;
+  customerEmail?: string;
+  contractRef?: string;
+  milestoneRef?: string;
+  currency: string;
+  lineItems: InvoiceLineItem[];
+  subtotalMinor: number;
+  taxRateId?: string;
+  taxBasisPoints: number;
+  taxMinor: number;
+  totalMinor: number;
+  paidMinor: number;
+  processingFeeMinor: number;
+  withholdingMinor: number;
+  netReceivedMinor: number;
+  balanceMinor: number;
+  dueDate: string; // YYYY-MM-DD
+  status: 'draft' | 'approved' | 'issued' | 'partially_paid' | 'paid' | 'overdue' | 'void' | 'refunded' | 'disputed';
+  paymentProvider: 'payoneer_manual' | 'bank_swift' | 'upwork_manual' | 'stripe' | 'safepay';
+  paymentInstructions: string;
+  paymentUrl?: string;
+  terms?: string;
+  legalSnapshot: {
+    displayName: string;
+    legalStatus: LegalFinancialStatus;
+    jurisdiction?: string;
+    companyRegNumber?: string;
+    ntn?: string;
+    registeredAddress?: string;
+  };
+  payments: InvoicePaymentRecord[];
+  approvedByMemberId?: string;
+  approvedAt?: Date;
+  issuedAt?: Date;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ExpenseDoc {
+  _id: string;
+  orgId: string;
+  dealId?: string;
+  category: string;
+  description: string;
+  amount: Money;
+  incurredAt: string; // YYYY-MM-DD
+  receiptRef?: string;
+  createdByMemberId: string;
+  createdAt: Date;
+}
+
+export interface EmailDeliveryDoc {
+  _id: string;
+  orgId?: string;
+  kind: string;
+  to: string;
+  provider: string;
+  status: 'sent' | 'failed' | 'unconfigured';
+  providerMessageId?: string;
+  error?: string;
+  at: Date;
+}
+
 export interface OrganizationDoc {
   _id: string;
   slug: string;
@@ -114,6 +250,7 @@ export interface OrganizationDoc {
   businessContextMigrationNote?: string;
   businessContextUpdatedAt?: Date;
   businessContext?: BusinessContextDetails;
+  legalIdentity?: LegalIdentityDoc;
   timezone: string;
   policyVersion: string;
   rules: string[];
@@ -921,6 +1058,10 @@ export class Storage {
   get initiatives(): Collection<InitiativeDoc> { return this.db.collection('initiatives'); }
   get workItems(): Collection<WorkItemDoc> { return this.db.collection('work_items'); }
   get attributions(): Collection<AttributionDoc> { return this.db.collection('attributions'); }
+  get taxRates(): Collection<TaxRateDoc> { return this.db.collection('tax_rates'); }
+  get invoices(): Collection<InvoiceDoc> { return this.db.collection('invoices'); }
+  get expenses(): Collection<ExpenseDoc> { return this.db.collection('expenses'); }
+  get emailDeliveries(): Collection<EmailDeliveryDoc> { return this.db.collection('email_deliveries'); }
   get companies(): Collection<CompanyDoc> { return this.db.collection('companies'); }
   get contacts(): Collection<ContactDoc> { return this.db.collection('contacts'); }
   get evidence(): Collection<EvidenceDoc> { return this.db.collection('evidence'); }
@@ -1003,7 +1144,12 @@ export class Storage {
         { orgId: 1, dedupeKey: 1 },
         { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string', $gt: '' } } }
       ),
-      this.attributions.createIndex({ orgId: 1, dealId: 1, memberId: 1 })
+      this.attributions.createIndex({ orgId: 1, dealId: 1, memberId: 1 }),
+      this.taxRates.createIndex({ orgId: 1, active: 1, effectiveFrom: -1 }),
+      this.invoices.createIndex({ orgId: 1, invoiceNumber: 1 }, { unique: true }),
+      this.invoices.createIndex({ orgId: 1, dealId: 1, status: 1 }),
+      this.expenses.createIndex({ orgId: 1, dealId: 1, incurredAt: -1 }),
+      this.emailDeliveries.createIndex({ at: -1 })
     ]);
   }
 

@@ -8,6 +8,7 @@ import { CardsSkeleton, DetailSkeleton, SettingsSkeleton, TablePageSkeleton } fr
 import {
   CapacityFormCard,
   CommercialPolicyTab,
+  LegalIdentityTab,
   OrganizationTab,
   ProofLibraryTab,
   ServicesOffersTab,
@@ -560,11 +561,12 @@ export function ActivityPage() {
   );
 }
 
-type SettingsTabId = 'organization' | 'services' | 'policy' | 'proof' | 'team' | 'agents' | 'leave';
+type SettingsTabId = 'organization' | 'services' | 'policy' | 'legal' | 'proof' | 'team' | 'agents' | 'leave';
 const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string }> = [
   { id: 'organization', label: 'Organization' },
   { id: 'services', label: 'Services & offers' },
   { id: 'policy', label: 'Commercial policy' },
+  { id: 'legal', label: 'Legal & financial' },
   { id: 'proof', label: 'Proof library' },
   { id: 'team', label: 'Team & capacity' },
   { id: 'agents', label: 'Connected agents' },
@@ -664,6 +666,10 @@ export function SettingsPage() {
 
       {tab === 'policy' && (
         <CommercialPolicyTab org={data.organization} isOwner={isOwner} onSaved={refreshAll} onNotice={notice} />
+      )}
+
+      {tab === 'legal' && (
+        <LegalIdentityTab org={data.organization} isOwner={isOwner} onSaved={refreshAll} onNotice={notice} />
       )}
 
       {tab === 'proof' && (

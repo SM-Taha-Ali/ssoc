@@ -1,0 +1,75 @@
+{
+  "_note": "REFERENCE DRAFT ONLY — NOT auto-seeded into production. Zero invented registration numbers, tax IDs, addresses, bank accounts, or teammate email addresses. Review and approve manually inside SSOC.",
+  "legalIdentity": {
+    "commercialBrand": "QuminAI",
+    "registeredLegalName": "",
+    "incorporationJurisdiction": "Pakistan (Private Limited incorporation planned)",
+    "legalStatus": "planned",
+    "financialStatus": "planned",
+    "defaultCurrency": "USD",
+    "supportedCurrencies": ["USD", "GBP", "EUR", "CAD", "AUD", "AED", "SAR", "PKR"],
+    "paymentProviders": [
+      { "id": "payoneer_manual", "label": "Payoneer Business (planned initial B2B provider)", "status": "planned" },
+      { "id": "bank_swift", "label": "Corporate Bank Transfer / SWIFT", "status": "planned" },
+      { "id": "upwork_manual", "label": "Upwork Agency Contract", "status": "planned" }
+    ]
+  },
+  "businessContext": {
+    "executiveSummary": "Remote-first AI and software engineering agency delivering AI & Automation, Software & Enterprise Engineering, and Product & Growth Enablement.",
+    "coreCapabilities": [
+      "Agentic AI", "RAG", "Workflow automation", "Custom software",
+      "Web and mobile applications", "Backend engineering", "ERP and CRM integrations",
+      "AI prototype stabilization", "Business presentations", "Technical documentation",
+      "Product demonstrations", "AI video production"
+    ],
+    "allowedTerritories": ["United States", "United Kingdom", "Canada", "Australia", "Europe", "UAE", "Saudi Arabia", "Pakistan"],
+    "icps": [
+      "Software agencies", "AI agencies", "ERP and CRM consultancies",
+      "Startups and SaaS companies", "Businesses with identifiable automation requirements",
+      "Organizations requiring software modernization", "Agencies requiring engineering capacity",
+      "Buyers requiring presentations, technical content or product videos"
+    ],
+    "permittedChannels": [
+      "Upwork Agency", "LinkedIn", "Direct B2B email", "Agency partnerships",
+      "Professional referrals", "Inbound website inquiries", "Permitted communities",
+      "Public RFPs and active buyer demand"
+    ],
+    "exclusions": ["Fiverr"]
+  },
+  "draftCampaigns": [
+    "Software agency partnerships",
+    "AI automation opportunities",
+    "Upwork active buyer demand",
+    "ERP and CRM integration partnerships",
+    "AI prototype rescue",
+    "Startup product development",
+    "Mobile application development",
+    "Business presentations and decks",
+    "AI video production",
+    "Technical content and documentation",
+    "Professional referrals"
+  ],
+  "draftTeamCompetencies": [
+    { "name": "Taha", "preferredRole": "AI architecture, technical strategy, automation & commercial strategy" },
+    { "name": "Ali Farooqui", "preferredRole": "Software engineering, enterprise integration & engineering leadership" },
+    { "name": "Hassan", "preferredRole": "Mobile engineering, full-stack development, AI engineering & technical presales" },
+    { "name": "Sareena", "preferredRole": "Customer relationship operations, commercial coordination & business administration" },
+    { "name": "Ifrah", "preferredRole": "Commercial strategy, proposals, business presentations & critical review" },
+    { "name": "Yumnah", "preferredRole": "Marketing, positioning, content & LinkedIn" },
+    { "name": "Saleh", "preferredRole": "AI engineering, implementation & technical research" },
+    { "name": "Bilal", "preferredRole": "AI-assisted engineering, rapid prototyping & automation" },
+    { "name": "Ahmed Siddiqui", "preferredRole": "AI video production & creative demonstrations" }
+  ],
+  "draftInitiatives": [
+    { "title": "Market research and acquisition", "lead": "Taha", "contributors": "Everyone" },
+    { "title": "Website and positioning", "lead": "Taha", "contributors": "Everyone" },
+    { "title": "AI automation and demonstrations", "lead": "Taha", "contributors": "Everyone" },
+    { "title": "Software engineering portfolio", "lead": "Ali", "contributors": "Taha, Hassan, Saleh, Bilal" },
+    { "title": "Commercial collateral", "lead": "Ifrah" },
+    { "title": "Marketing and brand presence", "lead": "Yumnah" },
+    { "title": "Video portfolio", "lead": "Ahmed" },
+    { "title": "Financial and legal setup", "lead": "Taha", "contributors": "Sareena, Ifrah" },
+    { "title": "Customer relationship operations", "lead": "Sareena", "contributors": "Taha, Ifrah, Yumnah" },
+    { "title": "Strategic review committee", "members": "Taha, Ifrah, Sareena, Yumnah, Ali, Hassan" }
+  ]
+}

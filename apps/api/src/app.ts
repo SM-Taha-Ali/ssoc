@@ -97,6 +97,23 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
+  // Lightweight sliding-window auth rate limiter (active in production)
+  const authHits = new Map<string, number[]>();
+  const authRateLimit = (req: Request, res: Response, next: NextFunction) => {
+    if (process.env.NODE_ENV !== 'production') { next(); return; }
+    const key = `${req.ip ?? 'ip'}:${req.path}`;
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    const recent = (authHits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= 20) {
+      res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many authentication attempts. Try again shortly.', retryable: true });
+      return;
+    }
+    recent.push(now);
+    authHits.set(key, recent);
+    next();
+  };
+
   const requireSession = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const token = extractSessionToken(req);
@@ -371,6 +388,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   // --- Auth Routes ---
   app.post(
     '/v2/auth/register',
+    authRateLimit,
     asyncRoute(async (req, res) => {
       const result = await services.auth.register(req.body);
       res.status(201).json(result);
@@ -378,6 +396,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   );
   app.post(
     '/v2/auth/verify',
+    authRateLimit,
     asyncRoute(async (req, res) => {
       const result = await services.auth.verifyEmail(String(req.body.token ?? ''));
       res.json(result);
@@ -385,6 +404,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   );
   app.post(
     '/v2/auth/resend-verify',
+    authRateLimit,
     asyncRoute(async (req, res) => {
       const result = await services.auth.reissueVerification({
         email: String(req.body.email ?? ''),
@@ -395,6 +415,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   );
   app.post(
     '/v2/auth/recover',
+    authRateLimit,
     asyncRoute(async (req, res) => {
       const result = await services.auth.requestPasswordReset(String(req.body.email ?? ''));
       res.json(result);
@@ -402,6 +423,7 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
   );
   app.post(
     '/v2/auth/reset',
+    authRateLimit,
     asyncRoute(async (req, res) => {
       const result = await services.auth.resetPassword(String(req.body.token ?? ''), String(req.body.password ?? ''));
       res.json(result);
@@ -1421,6 +1443,94 @@ export function createApp(services: SsocServices, options?: { allowedOrigins?: s
     requireCsrf,
     asyncRoute(async (req, res) => {
       const doc = await services.work.recordAttribution(toWorkActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+
+  // --- Commercial Operations: Legal Identity, Tax Rates, Invoices, Expenses, PDF ---
+  const toCommercialActor = (req: Request) => {
+    const p = toMcpStylePrincipal(getWebPrincipal(req));
+    return { orgId: p.orgId, memberId: p.memberId, role: p.role, source: 'web' as const };
+  };
+
+  app.patch(
+    '/v2/workspaces/legal-identity',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.updateLegalIdentity(toCommercialActor(req), req.body);
+      res.json(doc);
+    })
+  );
+  app.get(
+    '/v2/commercial/finance',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const data = await services.commercial.listCommercialFinance(toCommercialActor(req));
+      res.json(data);
+    })
+  );
+  app.post(
+    '/v2/commercial/tax-rates',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.createTaxRate(toCommercialActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+  app.post(
+    '/v2/commercial/invoices',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.createInvoice(toCommercialActor(req), req.body);
+      res.status(201).json(doc);
+    })
+  );
+  app.post(
+    '/v2/commercial/invoices/:id/approve',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.approveInvoice(toCommercialActor(req), req.params.id);
+      res.json(doc);
+    })
+  );
+  app.post(
+    '/v2/commercial/invoices/:id/issue',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.issueInvoice(toCommercialActor(req), req.params.id);
+      res.json(doc);
+    })
+  );
+  app.post(
+    '/v2/commercial/invoices/:id/payments',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.recordInvoicePayment(toCommercialActor(req), req.params.id, req.body);
+      res.json(doc);
+    })
+  );
+  app.get(
+    '/v2/commercial/invoices/:id/pdf',
+    requireSession,
+    asyncRoute(async (req, res) => {
+      const { filename, buffer } = await services.commercial.renderInvoicePdf(toCommercialActor(req), req.params.id);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.send(buffer);
+    })
+  );
+  app.post(
+    '/v2/commercial/expenses',
+    requireSession,
+    requireCsrf,
+    asyncRoute(async (req, res) => {
+      const doc = await services.commercial.createExpense(toCommercialActor(req), req.body);
       res.status(201).json(doc);
     })
   );

@@ -19,13 +19,18 @@ import {
   isOrgProfileConfigured,
   planLegacyBusinessContextMigration
 } from './onboarding.js';
+import { EmailService } from './email-service.js';
 import type { ServiceConfig, WebSessionPrincipal } from './types.js';
 
 export class AuthService {
+  private readonly emailService: EmailService;
+
   constructor(
     private readonly storage: Storage,
     private readonly config: ServiceConfig
-  ) {}
+  ) {
+    this.emailService = new EmailService(storage);
+  }
 
   private now(): Date {
     return this.config.clock ? this.config.clock() : new Date();
@@ -63,13 +68,21 @@ export class AuthService {
       throw err;
     }
 
-    // No fake email sent: return verification URL/token reference for explicit delivery / dev inspection
+    const verifyUrl = `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`;
+    const delivery = await this.emailService.send({
+      kind: 'verification',
+      to: email,
+      subject: 'Verify your SSOC email address',
+      text: `Hi ${name},\n\nVerify your SSOC account by opening:\n${verifyUrl}\n\nThis single-use link expires in 24 hours.`
+    });
+    const isProd = process.env.NODE_ENV === 'production';
     return {
       personId,
       email,
       emailVerified: false,
-      verifyToken,
-      verifyUrl: `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`
+      deliveryStatus: delivery.status,
+      // Never expose raw verification tokens in production API responses
+      ...(!isProd ? { verifyToken, verifyUrl } : {})
     };
   }
 
@@ -117,12 +130,19 @@ export class AuthService {
         }
       }
     );
-    // shortcut: exposes token directly until an email provider is wired
+    const verifyUrl = `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`;
+    const delivery = await this.emailService.send({
+      kind: 'verification',
+      to: email,
+      subject: 'Verify your SSOC email address',
+      text: `Verify your SSOC account by opening:\n${verifyUrl}\n\nThis single-use link expires in 24 hours.`
+    });
+    const isProd = process.env.NODE_ENV === 'production';
     return {
       email,
       alreadyVerified: false as const,
-      verifyToken,
-      verifyUrl: `${this.config.baseUrl}/verify?token=${encodeURIComponent(verifyToken)}`
+      deliveryStatus: delivery.status,
+      ...(!isProd ? { verifyToken, verifyUrl } : {})
     };
   }
 
@@ -145,7 +165,15 @@ export class AuthService {
         }
       }
     );
-    return { requested: true, resetToken };
+    const resetUrl = `${this.config.baseUrl}/recover?token=${encodeURIComponent(resetToken)}`;
+    await this.emailService.send({
+      kind: 'password_recovery',
+      to: email,
+      subject: 'Reset your SSOC password',
+      text: `Reset your SSOC password by opening:\n${resetUrl}\n\nThis single-use link expires in 1 hour.`
+    });
+    const isProd = process.env.NODE_ENV === 'production';
+    return { requested: true, ...(!isProd ? { resetToken } : {}) };
   }
 
   async resetPassword(token: string, newPassword: string) {
@@ -695,13 +723,16 @@ export class AuthService {
     const member = await requireActiveMember(this.storage, principal.activeOrgId, principal.memberId);
     const now = this.now();
     const senderId = newId('snd');
+    // Never allow user-supplied verified=true to forge a trusted sender in production
+    const allowTrustedFlag = process.env.NODE_ENV !== 'production' && input.channel === 'test';
+    const isVerified = allowTrustedFlag ? Boolean(input.verified) : false;
     const binding = {
       id: senderId,
       channel: input.channel.trim(),
       address: input.address.trim(),
       label: input.label.trim() || input.address.trim(),
-      verified: Boolean(input.verified),
-      verifiedAt: input.verified ? now : undefined,
+      verified: isVerified,
+      verifiedAt: isVerified ? now : undefined,
       providerAccountRef: input.providerAccountRef
     };
     await this.storage.memberships.updateOne(

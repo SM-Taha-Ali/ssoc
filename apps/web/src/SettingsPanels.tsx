@@ -10,6 +10,35 @@ export interface ServiceOffer {
   exclusions?: string;
 }
 
+export type LegalFinancialStatus = 'planned' | 'pending' | 'configured' | 'verified' | 'operational';
+
+export interface PaymentProviderConfig {
+  id: 'payoneer_manual' | 'bank_swift' | 'upwork_manual' | 'stripe' | 'safepay';
+  label: string;
+  status: LegalFinancialStatus;
+  accountRef?: string;
+  instructions?: string;
+  defaultCheckoutUrl?: string;
+}
+
+export interface LegalIdentityDoc {
+  commercialBrand: string;
+  registeredLegalName?: string;
+  incorporationJurisdiction?: string;
+  companyRegNumber?: string;
+  ntn?: string;
+  taxRegistrations?: string[];
+  registeredAddress?: string;
+  operatingAddress?: string;
+  website?: string;
+  authorizedRepresentatives?: string[];
+  defaultCurrency: string;
+  supportedCurrencies: string[];
+  paymentProviders: PaymentProviderConfig[];
+  legalStatus: LegalFinancialStatus;
+  financialStatus: LegalFinancialStatus;
+}
+
 export interface OrgSettingsDoc {
   name: string;
   slug: string;
@@ -19,6 +48,7 @@ export interface OrgSettingsDoc {
   services?: ServiceOffer[];
   icps?: string[];
   pricingNotes?: string;
+  legalIdentity?: LegalIdentityDoc;
   timezone: string;
   simulationMode: boolean;
   policyVersion: string;
@@ -686,6 +716,190 @@ export function CapacityFormCard({
         </div>
       </div>
       {isOwner && <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save capacity'}</button>}
+    </form>
+  );
+}
+
+const LEGAL_STATUSES: LegalFinancialStatus[] = ['planned', 'pending', 'configured', 'verified', 'operational'];
+const DEFAULT_PROVIDERS: Array<Pick<PaymentProviderConfig, 'id' | 'label'>> = [
+  { id: 'payoneer_manual', label: 'Payoneer Business (manual payment link)' },
+  { id: 'bank_swift', label: 'Corporate Bank Transfer / SWIFT' },
+  { id: 'upwork_manual', label: 'Upwork Agency Contract' }
+];
+
+export function LegalIdentityTab({
+  org,
+  isOwner,
+  onSaved,
+  onNotice
+}: {
+  org: OrgSettingsDoc;
+  isOwner: boolean;
+  onSaved: () => Promise<void>;
+  onNotice: (msg: string, isError?: boolean) => void;
+}) {
+  const existing = org.legalIdentity;
+  const [commercialBrand, setCommercialBrand] = useState(existing?.commercialBrand ?? org.name);
+  const [registeredLegalName, setRegisteredLegalName] = useState(existing?.registeredLegalName ?? '');
+  const [incorporationJurisdiction, setIncorporationJurisdiction] = useState(existing?.incorporationJurisdiction ?? '');
+  const [companyRegNumber, setCompanyRegNumber] = useState(existing?.companyRegNumber ?? '');
+  const [ntn, setNtn] = useState(existing?.ntn ?? '');
+  const [registeredAddress, setRegisteredAddress] = useState(existing?.registeredAddress ?? '');
+  const [operatingAddress, setOperatingAddress] = useState(existing?.operatingAddress ?? '');
+  const [defaultCurrency, setDefaultCurrency] = useState(existing?.defaultCurrency ?? 'USD');
+  const [supportedCurrencies, setSupportedCurrencies] = useState((existing?.supportedCurrencies ?? ['USD']).join(', '));
+  const [legalStatus, setLegalStatus] = useState<LegalFinancialStatus>(existing?.legalStatus ?? 'planned');
+  const [financialStatus, setFinancialStatus] = useState<LegalFinancialStatus>(existing?.financialStatus ?? 'planned');
+  const [providers, setProviders] = useState<PaymentProviderConfig[]>(() =>
+    DEFAULT_PROVIDERS.map((dp) => existing?.paymentProviders?.find((p) => p.id === dp.id) ?? { ...dp, status: 'planned' })
+  );
+  const [saving, setSaving] = useState(false);
+
+  function updateProvider(id: PaymentProviderConfig['id'], patch: Partial<PaymentProviderConfig>) {
+    setProviders((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiFetch('/v2/workspaces/legal-identity', {
+        method: 'PATCH',
+        json: {
+          commercialBrand: commercialBrand.trim(),
+          registeredLegalName: registeredLegalName.trim() || undefined,
+          incorporationJurisdiction: incorporationJurisdiction.trim() || undefined,
+          companyRegNumber: companyRegNumber.trim() || undefined,
+          ntn: ntn.trim() || undefined,
+          registeredAddress: registeredAddress.trim() || undefined,
+          operatingAddress: operatingAddress.trim() || undefined,
+          defaultCurrency: defaultCurrency.trim().toUpperCase() || 'USD',
+          supportedCurrencies: supportedCurrencies.split(',').map((c) => c.trim().toUpperCase()).filter(Boolean),
+          legalStatus,
+          financialStatus,
+          paymentProviders: providers.map((p) => ({
+            ...p,
+            accountRef: p.accountRef?.trim() || undefined,
+            instructions: p.instructions?.trim() || undefined,
+            defaultCheckoutUrl: p.defaultCheckoutUrl?.trim() || undefined
+          }))
+        }
+      });
+      await onSaved();
+      onNotice('Legal & financial identity saved.');
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'Failed to save legal identity', true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} style={{ display: 'grid', gap: 18 }}>
+      <div className="panel panel-pad">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Legal identity &amp; incorporation</h2>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <span className={`pill ${legalStatus === 'verified' || legalStatus === 'operational' ? 'ok' : 'warn'}`}>Legal: {legalStatus}</span>
+            <span className={`pill ${financialStatus === 'verified' || financialStatus === 'operational' ? 'ok' : 'warn'}`}>Financial: {financialStatus}</span>
+          </div>
+        </div>
+        <div className="row-sub" style={{ marginBottom: 14 }}>
+          Invoices never display <b>LLC</b>, <b>Inc.</b>, or <b>Private Limited</b> as a verified registered entity until legal status is set to <b>verified</b> or <b>operational</b> with a registered legal name.
+        </div>
+        <div className="form-grid-2">
+          <div className="field">
+            <label htmlFor="leg-brand">Commercial brand</label>
+            <input id="leg-brand" required disabled={!isOwner} value={commercialBrand} onChange={(e) => setCommercialBrand(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-name">Registered legal name (leave blank if unformed)</label>
+            <input id="leg-name" disabled={!isOwner} value={registeredLegalName} onChange={(e) => setRegisteredLegalName(e.target.value)} placeholder="Only after formal registration" />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-jur">Incorporation jurisdiction</label>
+            <input id="leg-jur" disabled={!isOwner} value={incorporationJurisdiction} onChange={(e) => setIncorporationJurisdiction(e.target.value)} placeholder="e.g. Pakistan (SECP)" />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-reg">Company registration number</label>
+            <input id="leg-reg" disabled={!isOwner} value={companyRegNumber} onChange={(e) => setCompanyRegNumber(e.target.value)} placeholder="Unassigned until incorporated" />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-ntn">NTN / Tax ID</label>
+            <input id="leg-ntn" disabled={!isOwner} value={ntn} onChange={(e) => setNtn(e.target.value)} placeholder="Unassigned until registered" />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-cur">Default currency</label>
+            <input id="leg-cur" maxLength={3} disabled={!isOwner} value={defaultCurrency} onChange={(e) => setDefaultCurrency(e.target.value.toUpperCase())} />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-scur">Supported currencies (comma-separated)</label>
+            <input id="leg-scur" disabled={!isOwner} value={supportedCurrencies} onChange={(e) => setSupportedCurrencies(e.target.value)} placeholder="USD, GBP, EUR, PKR" />
+          </div>
+          <div className="field">
+            <label htmlFor="leg-lstat">Legal readiness status</label>
+            <select id="leg-lstat" disabled={!isOwner} value={legalStatus} onChange={(e) => setLegalStatus(e.target.value as LegalFinancialStatus)}>
+              {LEGAL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="leg-fstat">Financial readiness status</label>
+            <select id="leg-fstat" disabled={!isOwner} value={financialStatus} onChange={(e) => setFinancialStatus(e.target.value as LegalFinancialStatus)}>
+              {LEGAL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="form-grid-2">
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="leg-raddr">Registered address</label>
+            <textarea id="leg-raddr" rows={2} disabled={!isOwner} value={registeredAddress} onChange={(e) => setRegisteredAddress(e.target.value)} />
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label htmlFor="leg-oaddr">Operating address</label>
+            <textarea id="leg-oaddr" rows={2} disabled={!isOwner} value={operatingAddress} onChange={(e) => setOperatingAddress(e.target.value)} />
+          </div>
+        </div>
+      </div>
+
+      <div className="panel panel-pad">
+        <h2>Payment provider adapters</h2>
+        <div className="row-sub" style={{ marginBottom: 12 }}>
+          Manual providers record verified payment instructions and HTTPS payment links only. SSOC never stores card credentials or fabricates provider transactions.
+        </div>
+        <div style={{ display: 'grid', gap: 12 }}>
+          {providers.map((p) => (
+            <div key={p.id} className="service-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                <b>{p.label}</b>
+                <select aria-label={`${p.label} status`} disabled={!isOwner} value={p.status} onChange={(e) => updateProvider(p.id, { status: e.target.value as LegalFinancialStatus })} style={{ width: 'auto', minWidth: 140 }}>
+                  {LEGAL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+              <div className="form-grid-2">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Account reference (no passwords/secrets)</label>
+                  <input disabled={!isOwner} value={p.accountRef ?? ''} onChange={(e) => updateProvider(p.id, { accountRef: e.target.value })} placeholder="e.g. Receiving account label or IBAN suffix" />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Default authorized HTTPS link</label>
+                  <input type="url" disabled={!isOwner} value={p.defaultCheckoutUrl ?? ''} onChange={(e) => updateProvider(p.id, { defaultCheckoutUrl: e.target.value })} placeholder="https://..." />
+                </div>
+              </div>
+              <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
+                <label>Invoice payment instructions</label>
+                <textarea rows={2} disabled={!isOwner} value={p.instructions ?? ''} onChange={(e) => updateProvider(p.id, { instructions: e.target.value })} placeholder="Manual transfer / remittance instructions printed on draft invoices." />
+              </div>
+            </div>
+          ))}
+        </div>
+        {isOwner ? (
+          <div style={{ marginTop: 16 }}>
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save legal & financial setup'}</button>
+          </div>
+        ) : (
+          <div className="row-sub" style={{ marginTop: 12 }}>Only workspace owners can update legal identity and payment configuration.</div>
+        )}
+      </div>
     </form>
   );
 }

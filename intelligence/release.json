@@ -1,7 +1,7 @@
 {
-  "release": "2027.01.04",
+  "release": "2027.01.05",
   "pluginVersion": "1.1.0",
   "minPluginVersion": "1.0.0",
-  "publishedAt": "2027-01-02T10:20:00Z",
-  "notes": "Expand to 12 logical skills & playbooks (adding strategy, coordination, commercial-ops), team work-item model, Kanban+List /work, /team capability profiles, /revenue attribution, and full campaign lifecycle."
+  "publishedAt": "2027-01-02T13:15:00Z",
+  "notes": "Commercial ops completion: transactional email service, legal identity metadata, invoicing & branded PDFs, payment provider adapters, expenses, configurable effective-dated tax rates, and security hardening."
 }
